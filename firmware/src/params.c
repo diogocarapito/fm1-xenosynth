@@ -81,6 +81,9 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
 #if FELUCCA_ADPCM
                                              "ADPCM",
 #endif
+#if FELUCCA_XEN
+                                             "XEN",
+#endif
 };
 
 static const char *const N_SLOT[] = {"A", "B", "C", "D", 0};   /* G_SLOT 1..4 (F_INT: the names split its range) */
@@ -432,6 +435,11 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
                 k++;
             str_cpy(val, d->names[(uint32_t)(clamp(v, d->min, d->max) - d->min) * k / (uint32_t)(d->max - d->min + 1)], 7);
         } else {
+#if FELUCCA_XEN
+            if (d->unit == XEN_UNIT_RATIO)            /* XEN's OCT and OVTN: the ratio, 2.000 an octave */
+                fmt_fix(val, xen_ratio_milli(v), 3);
+            else
+#endif
             fmt_int(val, v);
         }
         if (d->unit)

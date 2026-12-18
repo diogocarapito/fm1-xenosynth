@@ -35,9 +35,14 @@
 #if FELUCCA_ADPCM && !FELUCCA_SLICE
 #error "FELUCCA_ADPCM needs FELUCCA_SLICE (ADPCM is engine 14, after SLICE)"
 #endif
-#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM)   /* SLICE (13), then ADPCM (14): the other engines keep their
-                                                         * numbers */
+#ifndef FELUCCA_XEN
+#define FELUCCA_XEN 1            /* the XEN engine (eng_xen.c): additive sines in any EDO and period, the last engine
+                                  * (14, or 15 with FELUCCA_ADPCM: keep that choice, user presets store the number) */
+#endif
+#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + FELUCCA_XEN)   /* SLICE (13), then ADPCM (14), then XEN: the
+                                                                       * other engines keep their numbers */
 #define ENGI_ADPCM 14u
+#define ENGI_XEN (13u + FELUCCA_SLICE + FELUCCA_ADPCM)
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
