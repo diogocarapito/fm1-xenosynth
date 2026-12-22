@@ -102,7 +102,10 @@ jobs:
           name: firmware-${{ steps.build.outputs.release }}
           path: build/release-${{ steps.build.outputs.release }}
       - name: Felucca's full host suite (after the build, as BUILDING.md)
-        run: AC79_SDK="$HOME/fw-AC79_AIoT_SDK" sh tests/run_tests.sh
+        # A release build names its package felucca-<release>.fwsc; run_tests.sh looks for build/felucca.fwsc.
+        run: |
+          cp "build/felucca-${{ steps.build.outputs.release }}.fwsc" build/felucca.fwsc
+          AC79_SDK="$HOME/fw-AC79_AIoT_SDK" sh tests/run_tests.sh
 
   pages:
     needs: [emulator, firmware]
