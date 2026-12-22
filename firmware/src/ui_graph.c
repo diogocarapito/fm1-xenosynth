@@ -1185,11 +1185,30 @@ static void graph_title(void)
     cv_text_in(0, y, 240, f, ti, T_THEME, T_SURF);
 }
 
+#if FELUCCA_XEN
+#include "ui_xen_graph.c"                            /* XEN's HOME graph (FM-1 Xenosynth): the dissonance curve */
+#endif
+static void graph_scope(uint16_t c);
+static void graph_home(uint16_t c)                   /* HOME: the scope, or XEN's dissonance graph */
+{
+#if FELUCCA_XEN
+    if (xen_graph_on()) {
+        graph_xen();
+        return;
+    }
+#endif
+    graph_scope(c);
+}
+
 static uint32_t graph_signature(void)
 {
     const page_t *pg = cur_page();
     const track_t *t = TSEL;
     uint32_t h = 2166136261u, i;
+#if FELUCCA_XEN
+    if (xen_graph_on())                              /* XEN: a new curve, other ticks or keys */
+        return xen_graph_sig();
+#endif
     if (ui.home)
         return h ^ (ui.frame / 2u);                  /* scope: redraw every other frame */
     h ^= (uint32_t)pg->graph * 131u + TSEL->eng_req + song.sel * 7777u + ui.page * 1291u;
@@ -2260,14 +2279,14 @@ static void draw_graph(void)
         uint32_t k = strip_kind();
         cv_oy = k == SK_ADSR || k == SK_LFO ? 3 : 0;
         graph_ht = LG_H_GRAPH - 6;
-        if (k == SK_SCOPE) graph_scope(c);
+        if (k == SK_SCOPE) graph_home(c);
         else if (k == SK_ADSR) graph_adsr(t, c);
         else if (k == SK_LFO) graph_lfo(t, c);
         else graph_title();
         graph_ht = 100;
     } else if (ui.home) {
         cv_oy = 0;
-        graph_scope(c);
+        graph_home(c);
     } else {
         switch (pg->graph) {
         case GR_ADSR:

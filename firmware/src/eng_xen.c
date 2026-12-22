@@ -273,3 +273,14 @@ static const engine_t ENG_XEN = {
     .mem = sizeof(xen_part_t),
 };
 typedef char xen_fav_fits[NELEM(XEN_PRESETS) <= 8u ? 1 : -1];   /* favorites.c: one byte of favourites */
+
+#if FELUCCA_XENOSYNTH
+/* FM-1 Xenosynth's HOME pages (ui_xen.c): the four parameters KNOB 1..4 edit on each, a row a page, SELECT steps them.
+ * Page 1 is .knob (the tuning and the timbre); page 2 the rest of the sound until Milestone 5 gives it its own design:
+ * TILT, LOCK, DICE (P_E5 is unused: an empty card) */
+static const uint8_t XEN_HOME_PAGES[][4] = {
+    {P_E1, P_E0, P_E2, P_E3},                                        /* R, EDO, S, overtone decay */
+    {P_E4, P_E6, P_E7, P_E5},                                        /* spectral tilt, LOCK, DICE, - */
+};
+#define XEN_HOME_NPAGES ((uint32_t)NELEM(XEN_HOME_PAGES))
+#endif

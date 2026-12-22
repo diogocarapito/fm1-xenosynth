@@ -61,6 +61,8 @@ jobs:
           cc -O2 -ffp-contract=off -w $I -o build/emu_native web/emu/native_check.c -lm
           build/emu_native build/emu_native.f32
           node web/emu/emu_test.mjs build/emu/felucca.wasm build/emu_native.f32
+      - name: FM-1 Xenosynth in the emulator (boots onto the XEN graph, PRESETS and KNOB 3 move it, a chord sounds)
+        run: node web/emu/xen_screens.mjs build/emu/felucca.wasm build/xen_screens
       - uses: actions/upload-artifact@v4
         with:
           name: emulator

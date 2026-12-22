@@ -5,7 +5,8 @@ stretchable partial series: 16 sine partials a voice. Source:
 `firmware/src/eng_xen.c`; the numbers other code needs (ratios, cents, the
 starting partials) are declared in `firmware/src/eng_xen.h`. The design is
 `docs/xenosynth/SPEC.md`; this page describes what is implemented now
-(Milestone 1, the engine remap).
+(Milestones 1–3: the engine remap, the dissonance curve, the screen and
+controls of the FM-1 Xenosynth).
 
 ## HOME knobs (page 1)
 
@@ -33,7 +34,62 @@ sounds: *k* = 12 / 127 × value per second per partial index, so partial *n*
 falls as e^−(n−1)kt. At 0 % every partial lasts as long as the note; at 100 %
 partial 2 falls to a third in about 85 ms. The fundamental never decays.
 
-## EDIT pages (until the Xenosynth UI replaces them)
+The DECAY card shows the generic value bar: empty is sustain (every partial
+lasts), full is pluck (the spec's sustain-to-pluck bar is that gauge).
+
+## HOME page 2 (SELECT)
+
+**SELECT** steps HOME's pages (`XEN_HOME_PAGES` in `eng_xen.c`, a row of four
+parameter ids a page; the footer says `HOME 1/2`). Page 2 holds the rest of the
+sound until Milestone 5 designs it: **TILT**, **LOCK**, **DICE** and an empty
+card. HOME itself always opens page 1.
+
+## The dissonance graph (HOME)
+
+![HOME on HARMONIC 12](xenosynth/screens/home_harmonic12.png)
+![HOME on BOHLEN PIERCE](xenosynth/screens/home_bohlen_pierce.png)
+![HOME on 19 BELL](xenosynth/screens/home_19_bell.png)
+
+While the selected track plays XEN, HOME draws the dissonance curve of its
+timbre in place of the oscilloscope (`firmware/src/ui_xen_graph.c`; the
+numbers: `xen_diss.c`):
+
+- **x**: one period, 0 to cents(*R*), 224 columns (x 8–231), so equal steps
+  are evenly spaced. **y**: dissonance against the curve's own peak, 0 at the
+  bottom. The curve uses the partials' levels at note start (tilt and LOCK
+  count, the overtone decay does not) and all 16 partials.
+- **Ticks**: one per step (*N* + 1) under the curve, the period's longest. A
+  step within 6 cents of a dip is longer and in the palette's theme colour,
+  the others MID; ticks closer than 3 px would keep only the accented ones
+  long (with 224 columns that needs *N* > 74, so not within 1–72).
+- **Dots** on the dips; the line under the ticks counts the steps in dips
+  ("3 OF 12 STEPS IN DIPS"; unison is not counted, the period is).
+- **Keys**: two or more keys held on the track: a cursor (ACCENT) at each
+  interval above the lowest, within the period.
+- **Reference note**: the track's root, C4 + ROOT steps (as the keys play it).
+- **Timing**: the UI loop starts the computation when *R*, *S*, the tilt,
+  LOCK or the root change and works 64 columns a frame; the coarse curve is
+  there in the first frame, the full one by the fourth, the old curve stays
+  until then. *N* changes only the ticks, at once. The panel is redrawn only
+  when the curve, the ticks or the keys held change. MENU > LARGE draws the
+  curve and the ticks in its strip, without the count line.
+
+## Controls (FM-1 Xenosynth, `FELUCCA_XENOSYNTH` = 1)
+
+| Control | Does |
+|---|---|
+| SELECT | HOME: XEN's pages (above); elsewhere the open menu's next page, as its button pressed again. MENU > CONTROL > SELECT BPM puts the tempo back on it |
+| Tempo | GLO + SELECT, HOME > CLOCK (HOME tapped twice) KNOB 1, GLO + F4 TAP |
+| PRESETS | the track's engine only: tracks 1–3 the eight XEN presets, then the user presets saved from XEN; track 4 the DRUM kits. The PRESETS page's ENG knob does nothing |
+| ALGORITHM | the track |
+| OCT− / OCT+ | the keys move by one period (*N* steps) |
+| SCL, EDIT | reserved: "COMING SOON", no page, no quick layer, LEDs dark. EDIT keeps its actions on STEP (clear), AUTOMATION (delete), USER and PROJECT (rename) |
+| Power-on | T1 HARMONIC 12, T2 19 BELL, T3 GLASS 7, T4 DRUM KIT (`engines.c` `TRK_DEF`) |
+
+With `FELUCCA_XENOSYNTH=0` (core.h) all of this is Felucca's again; the graph
+still replaces the scope on a XEN track.
+
+## EDIT pages (`FELUCCA_XENOSYNTH=0` only)
 
 - **TUNE**: DIV (EDO), OCT, OVTN, DECAY (stored order `P_E0..P_E3`)
 - **SPEC**: TILT, –, LOCK, DICE
@@ -111,8 +167,8 @@ sounds saved before.
 
 ## Still to do
 
-- Milestone 3: the dissonance graph on HOME, the sustain-to-pluck bar on the
-  DECAY card (the card shows the generic value bar for now), SELECT pages.
+- Milestone 5: page 2 designed (tilt, DICE, LOCK, decay shapes); SCL and EDIT
+  as the advanced sound-design menus.
 - On the hardware: `XEN_VCOST` (280) is scaled from host instruction counts
   against the other engines. Measure 8 voices × 16 partials on the FM-1.
 - The web editor (web/) has its own engine list and does not show XEN yet.

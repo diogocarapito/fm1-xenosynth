@@ -6,6 +6,29 @@
 > site and the scripts in `tools/xen/`. Start with [XEN_FORK.md](XEN_FORK.md). Everything below is upstream
 > Felucca's README; this fork is not supported by Hügelton.
 
+## FM-1 Xenosynth demo
+
+**Play it in the browser: <https://diogocarapito.github.io/fm1-xenosynth/>** (the virtual FM-1, no hardware needed).
+
+<img src="docs/xenosynth/screens/home_harmonic12.png" width="240" align="right"
+     alt="HOME: the dissonance curve of HARMONIC 12, its 12 steps ticked, 3 of 12 in dips">
+
+Tracks 1–3 play **XEN** (16 sine partials in any equal division of any period), track 4 DRUM. HOME draws the
+**dissonance curve** of the sound across one period, a tick for each step of the tuning: the steps that land in
+the curve's dips (the accented ticks, counted under the graph) are the intervals that sound smooth with this timbre.
+
+- **KNOB 1** octave ratio *R* (the period), **KNOB 2** divisions (EDO, 1–72), **KNOB 3** overtone ratio *S*,
+  **KNOB 4** overtone decay; the graph follows *R* and *S* at once.
+- **SELECT**: page 2 of HOME (spectral tilt, LOCK *S* = *R*, DICE: a random sound); on other pages, the next page.
+  The tempo: GLO + SELECT, or HOME twice (CLOCK).
+- **PRESETS**: the eight XEN tunings (HARMONIC 12, BOHLEN PIERCE, 19 BELL …), then your saved XEN sounds;
+  DRUM kits on track 4. **ALGORITHM**: the track.
+- **OCT− / OCT+** move the keys by one period; each key is one step. **SCL** and **EDIT** are reserved ("COMING SOON").
+- Hold two or more keys: a cursor marks each interval on the curve.
+
+The design is [docs/xenosynth/SPEC.md](docs/xenosynth/SPEC.md), the engine [docs/XEN.md](docs/XEN.md).
+<br clear="right">
+
 > **Felucca 1.x is now Legacy** and receives bug fixes as needed. **[Fune](https://github.com/hugelton/Fune)**, a small music studio for multiple platforms, is Hügelton's successor to Felucca ([web installer for the FM-1](https://hugelton.com/fune/install/)). Fune is currently not compatible with Felucca: songs, presets and plugins do not currently carry over.
 >
 > Before switching to Fune, save a full backup with the [web editor](https://hugelton.github.io/Felucca/webapp/editor/) (BACKUP > Save). To return to Felucca from Fune, put M-VAVE's official firmware back with their updater, then install Felucca with the [web installer](https://hugelton.github.io/Felucca/); restore the backup from the web editor (BACKUP > Restore).

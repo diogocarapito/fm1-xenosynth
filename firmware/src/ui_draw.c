@@ -847,6 +847,13 @@ static void draw_foot(void)
         str_cpy(ti, "HOME", sizeof ti);
     else                                               /* page title + number in its family: "ENV DEST 2/2" */
         page_title(ti);
+#if FELUCCA_XENOSYNTH
+    if (xen_home_on() && XEN_HOME_NPAGES > 1u) {       /* XEN's HOME pages: "HOME 1/2" */
+        str_cpy(ti + 4, " 1/", 4);
+        ti[5] = (char)('1' + xen_home_pg % XEN_HOME_NPAGES);
+        fmt_int(ti + 7, (int32_t)XEN_HOME_NPAGES);
+    }
+#endif
     if (!ui.home && pg->graph == GR_ROLL && !drum_track(t) && ((song.rec >> song.sel) & 1u)) {
         if ((step_record_mask >> song.sel) & 1u) str_cpy(ti, "STEP REC", sizeof ti);
         else if (song.playing) str_cpy(ti, "LIVE REC", sizeof ti);
@@ -991,6 +998,8 @@ static void draw_columns(void)
             card_span_of(d);
             if (home_levels())                         /* 1.5: T1..T4 LEVEL, the track's cushion, muted: DIM */
                 draw_column(c, "LEVEL", val, unit, trk[c].p[P_MUTE] ? T_DIM : VAL(c), RATIO(d, *vp), trk_icon(c, 1));
+            else if (FELUCCA_XENOSYNTH && d->min == d->max)   /* (a page's unused knob: an empty card) */
+                draw_column(c, "", "", "", T_THEME, -1, ICON_NONE);
             else
                 draw_column(c, d->label, val, unit, VAL(c), RATIO(d, enum_rank(d, *vp)), param_icon(d, *vp));
         }

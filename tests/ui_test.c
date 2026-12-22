@@ -164,10 +164,27 @@ static int check(const char *what, int ok)
     return ok ? 0 : 1;
 }
 
-/* main.c felucca_init */
+/* a check of Felucca behaviour that the FM-1 Xenosynth changes (FELUCCA_XENOSYNTH: SELECT steps the pages, PRESETS lists
+ * the track's engine, SCL and EDIT are reserved): counted with the flag at 0 (tools/xen/test.sh builds both), shown
+ * and not counted at 1, where test_xenosynth checks what replaces it */
+static int check(const char *what, int ok);
+static int check_fel(const char *what, int ok)
+{
+#if FELUCCA_XENOSYNTH
+    printf("ui: %-74s %s\n", what, ok ? "ok" : "(xenosynth: not counted)");
+    return 0;
+#else
+    return check(what, ok);
+#endif
+}
+
+/* main.c felucca_init. FM-1 Xenosynth (FELUCCA_XENOSYNTH): Felucca's checks run on Felucca's power-on sounds, the
+ * state they were written for; test_xenosynth powers on as the firmware does (host_power_xen) */
+static int host_power_xen;
 static void ui_power_on(void)
 {
     uint32_t i;
+    const uint8_t (*def)[3] = host_power_xen ? TRK_DEF : TRK_DEF_FELUCCA;
     memset(trk, 0, sizeof trk);
     memset(&song, 0, sizeof song);
     memset(midi_lit_ms, 0, sizeof midi_lit_ms); midi_seen = 0;   /* (1.5.5: no MIDI IN light) */
@@ -182,6 +199,9 @@ static void ui_power_on(void)
     proj_name[0] = 0;
     proj_cur = PROJ_NO_SLOT;
     memset(&favorites, 0, sizeof favorites);
+#if FELUCCA_XENOSYNTH
+    xen_home_pg = 0;                              /* (HOME: XEN's page 1) */
+#endif
     ml_off();                                     /* (MIDI LEARN off, nothing learned) */
     memset(&undo, 0, sizeof undo);
     fop_op = fop_stg = 0;                         /* (FM6's operator pages: OP 1, stage 1, as at power-on) */
@@ -195,14 +215,14 @@ static void ui_power_on(void)
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
         track_defaults(t);
-        set_engine_of(t, TRK_DEF[i][0]);
-        apply_preset_to(t, TRK_DEF[i][1]);
+        set_engine_of(t, def[i][0]);
+        apply_preset_to(t, def[i][1]);
         t->engine = t->eng_req;
         track_defaults_steps(t);
-        if (TRK_DEF[i][2])
-            load_pat16(t, PATTERNS[TRK_DEF[i][2] - 1u].note, PATTERNS[TRK_DEF[i][2] - 1u].flags);
+        if (def[i][2])
+            load_pat16(t, PATTERNS[def[i][2] - 1u].note, PATTERNS[def[i][2] - 1u].flags);
         pat_sig[i] = steps_sig(t);
-        pat_last[i] = TRK_DEF[i][2];
+        pat_last[i] = def[i][2];
     }
     undo_depth--;
     song.sel = 0;
@@ -411,7 +431,7 @@ static int test_sound_loads(void)
     for (i = 0; i < NTRK; i++)
         empty &= (uint32_t)seq_is_empty(&trk[i]);
     bad += check("power-on: the four sounds, every sequencer empty, no undo copy", empty && undo.trk == 0 && undo_depth == 0 &&
-                 trk[3].eng_req == ENGI_DRUM && trk[3].preset == 0u && trk[0].preset == TRK_DEF[0][1]);
+                 trk[3].eng_req == ENGI_DRUM && trk[3].preset == 0u && trk[0].preset == TRK_DEF_FELUCCA[0][1]);
     my_steps(t);
     t->p[P_E0 + 1] = 77;                          /* a sound edit */
     t->p[P_AMODE] = 2;                            /* and the track's own settings */
@@ -424,7 +444,7 @@ static int test_sound_loads(void)
     t->p[P_LEVEL] = 90;
     before = *t;
     turn(EN_PRESET, 1);                           /* HOME: the next preset */
-    bad += check("PRESETS on HOME loads the sound: steps, LEN, DIV untouched", t->preset == (uint8_t)((before.preset + 1u) % ENGINES[0]->npresets) &&
+    bad += check_fel("PRESETS on HOME loads the sound: steps, LEN, DIV untouched", t->preset == (uint8_t)((before.preset + 1u) % ENGINES[0]->npresets) &&
                  !memcmp(t->step, before.step, sizeof t->step) && t->p[P_SLEN] == 32 && t->p[P_SDIV] == 1);
     bad += check("..ARP, SCL, the SLICER and the mix stay the track's", t->p[P_AMODE] == 2 && t->p[P_AOCT] == 3 && t->p[P_SCALE] == 2 &&
                  t->p[P_TRANS] == 5 && t->p[P_SLCR] == SL_GATE && t->p[P_SLPAT] == 4 && t->p[P_LEVEL] == 90);
@@ -435,13 +455,13 @@ static int test_sound_loads(void)
     t->p[P_AMODE] = 0;
     t->preset = (uint8_t)(i - 1u);
     turn(EN_PRESET, 1);
-    bad += check("RAVE (an ARP preset) leaves the arp off; it suggests pattern 13 ARP", t->preset == i && t->p[P_AMODE] == 0 &&
+    bad += check_fel("RAVE (an ARP preset) leaves the arp off; it suggests pattern 13 ARP", t->preset == i && t->p[P_AMODE] == 0 &&
                  preset_pat_hint() == 12 && ui.ppick == 12 && str_eq(PATTERNS[12].name, "ARP"));
     t->p[P_AMODE] = 2;
     before = *t;
     for (i = 0; i < 6u; i++)                      /* several loads, into the next engine */
         turn(EN_PRESET, 1);
-    bad += check("browsing on, into another engine: the steps still untouched", t->eng_req != before.eng_req &&
+    bad += check_fel("browsing on, into another engine: the steps still untouched", t->eng_req != before.eng_req &&
                  !memcmp(t->step, before.step, sizeof t->step) && t->p[P_AMODE] == 2);
     bad += check("browsing keeps the copy from before the first load", undo.trk == 1u && undo.what == UNDO_SOUND &&
                  undo.p[P_E0 + 1] == before.p[P_E0 + 1] && undo.eng == before.eng_req && undo.preset == before.preset);
@@ -451,7 +471,7 @@ static int test_sound_loads(void)
                  t->step[0].note[0] == 99 && msg_is("UNDO/REDO T1 SOUND"));
     bad += check("SAVE held does not open the SAVE pages", ui.home);
     hold(B_SAVE);
-    bad += check("SAVE held again: the loads again (redo)", t->eng_req != before.eng_req && t->step[0].note[0] == 99);
+    bad += check_fel("SAVE held again: the loads again (redo)", t->eng_req != before.eng_req && t->step[0].note[0] == 99);
     hold(B_SAVE);
     t->p[P_LEVEL] = 50;                           /* a mix change after the undo */
     turn(EN_PRESET, 1);                           /* a load after an undo copies the track as it is now */
@@ -505,7 +525,7 @@ static int test_sound_loads(void)
                 shown++;
         e = preset_all_at(pos0 + 1u, &k);
         apply_preset_to(TSEL, 1);
-        bad += check("SAMPLE: old SET 1 / preset 1 (TRANH) play PIANO; browsing and knobs skip them",
+        bad += check_fel("SAMPLE: old SET 1 / preset 1 (TRANH) play PIANO; browsing and knobs skip them",
                      SMP_SETS[1].z0 == SMP_SETS[0].z0 && SMP_SETS[1].nz == SMP_SETS[0].nz && pos == pos0 &&
                      shown == 3u && e == 4u && k == 2u && TSEL->preset == 0u && TSEL->p[P_E0] == 0 &&
                      str_eq(sd->names[1], "PIANO") && enum_step(sd, 0, 1) == 2 && enum_step(sd, 2, 1) == 0 &&
@@ -658,7 +678,7 @@ static int test_patterns(void)
     /* the hint: PRESETS page K3 PAT, and a load moves the pick there */
     go_page(GR_BROWSE);
     turn(EN_K1, 1);
-    bad += check("PRESETS: a factory preset's suggested pattern becomes the pick", preset_pat_hint() >= 0 &&
+    bad += check_fel("PRESETS: a factory preset's suggested pattern becomes the pick", preset_pat_hint() >= 0 &&
                  ui.ppick == (uint8_t)preset_pat_hint());
     return bad;
 }
@@ -857,7 +877,7 @@ static int test_midi(void)
         midi_event(0x90, 2, 62, 100);                    /* (CH1-4: channel 3 is T3's) */
         ok &= gated_notes(&trk[2]) == 1u && midi_sel_on[2][62] == 3u;
         midi_event(0x80, 2, 62, 0);
-        bad += check("#192 PRESETS on T3: MIDI IN SEL plays the loaded sound, CH1-4 channel 1 stays T1 (channel 3 T3)", ok);
+        bad += check_fel("#192 PRESETS on T3: MIDI IN SEL plays the loaded sound, CH1-4 channel 1 stays T1 (channel 3 T3)", ok);
     }
     return bad;
 }
@@ -1377,7 +1397,7 @@ static int test_favorites(void)
     turn(EN_K3, 1);
     turn(EN_K4, 1);
     pos = preset_pos(&total);
-    bad += check("FAV and LIST mark/filter the current sound without loading or touching its steps",
+    bad += check_fel("FAV and LIST mark/filter the current sound without loading or touching its steps",
                  preset_favorite() && favorites.filter && total == 1 && pos == 0 &&
                  !memcmp(TSEL, &before, sizeof before));
     bad += check("one favorite occupies one display row, without repeated copies",
@@ -1388,12 +1408,12 @@ static int test_favorites(void)
     bad += check("a DRUM sound can be a favorite on any track", preset_favorite() &&
                  favorite_has(ENGI_DRUM, 0) && !memcmp(TSEL, &before, sizeof before));
     turn(EN_PRESET, 1);
-    bad += check("filtered browsing crosses DRUM and synth sounds while retaining the track's pattern and ARP",
+    bad += check_fel("filtered browsing crosses DRUM and synth sounds while retaining the track's pattern and ARP",
                  TSEL->eng_req == 0 && preset_favorite() && !memcmp(TSEL->step, before.step, sizeof before.step) &&
                  TSEL->p[P_AMODE] == 2);
     turn(EN_K3, -1);
     pos = preset_pos(&total);
-    bad += check("unmarking the current sound leaves it loaded even when outside the filtered list",
+    bad += check_fel("unmarking the current sound leaves it loaded even when outside the filtered list",
                  !preset_favorite() && total == 1 && pos == total && TSEL->eng_req == 0);
     turn(EN_PRESET, -1);
     bad += check("browsing from a nonfavorite selects the last favorite", TSEL->eng_req == ENGI_DRUM);
@@ -1464,7 +1484,7 @@ static int test_categories(void)
     for (n = 0, e = 0; e < NENGINES; e++)
         for (k = 0; eng_ok(e) && k < preset_shown(e); k++)
             n += preset_cat(e, k) == CAT_BASS;
-    bad += check("  KNOB 4: ALL, FAV, then BASS: the list holds the factory basses only, the sound not loaded",
+    bad += check_fel("  KNOB 4: ALL, FAV, then BASS: the list holds the factory basses only, the sound not loaded",
                  list_mode() == 2u && str_eq(list_name(list_mode()), "BASS") && !favorites.filter && ui_lcat == CAT_BASS &&
                  total == n && n >= 6u && pos == total && TSEL->eng_req == 0u && TSEL->preset == 0u);
     ok = 1;
@@ -1472,7 +1492,7 @@ static int test_categories(void)
         turn(EN_PRESET, 1);
         ok &= track_cat(TSEL) == CAT_BASS;
     }
-    bad += check("  the PRESETS knob steps through basses only (every engine), and round", ok && preset_pos(&total) == total - 1u);
+    bad += check_fel("  the PRESETS knob steps through basses only (every engine), and round", ok && preset_pos(&total) == total - 1u);
     turn(EN_K4, 20);
     bad += check("  .. right to OTHER and no further (no wrap)", list_mode() == LIST_N - 1u && str_eq(list_name(list_mode()), "OTHER"));
 #if !FELUCCA_FM4                                           /* (DIGITAL's presets: OTHER's) */
@@ -1540,7 +1560,7 @@ static int test_categories(void)
     list_set(1u + CAT_LEAD);
     up_load(4);
     pos = preset_pos(&total);
-    bad += check("  the user preset is in the LEAD list (after the factory leads), not in BASS",
+    bad += check_fel("  the user preset is in the LEAD list (after the factory leads), not in BASS",
                  pos == total - 1u && preset_at(pos, &k) == NENGINES && k == 4u &&
                  (list_set(1u + CAT_BASS), preset_pos(&total) == total));
     list_set(0);
@@ -2227,7 +2247,7 @@ static int test_roll(void)
     ui.force = 1; ui_draw();
     ok &= song.g[G_TUNE] == 11 && roll_diff(STRIP(3), 1) > 20u && roll_diff(STRIP(3), 0) == 0;
     ok &= roll_diff(CARD_X(3), Y_LABEL + ROLL_Y, CARD_X(3) + 5 + text_w(&AF_M, "1"), Y_LABEL + ROLL_Y + ROLL_H, 1) == 0;
-    bad += check("roll: header BPM 120 -> 121 and a card 10 -> 11: only the strip changes, unchanged digits stay put", ok);
+    bad += check_fel("roll: header BPM 120 -> 121 and a card 10 -> 11: only the strip changes, unchanged digits stay put", ok);
 
     /* the direction: 5 -> 6 and -5 -> -6 at frame 4: the new digit comes from below (up) / above (down) */
     ui_power_on(); song.g[G_TUNE] = 5; roll_settle();
@@ -2283,7 +2303,7 @@ static int test_roll(void)
     ok &= ui.roll[ROLL_BPM].from[0] != 0;
     ui.force = 1; frame();
     ok &= !ui.roll[ROLL_BPM].from[0];
-    bad += check("roll: a page, track, palette or engine change and ui.force snap", ok);
+    bad += check_fel("roll: a page, track, palette or engine change and ui.force snap", ok);
     palette_set(UI_GREY_INDEX);
 
     /* MONO: every roll frame is gray */
@@ -2723,7 +2743,7 @@ static int test_presets_knob(void)
     bad += check("#92 PRESETS on STEP (and 1.5.1's DETAIL): the step cursor; the sound and the steps stay", cur_ok && n_cur == 2u);
     bad += check("#94 PRESETS on USER, PROJECT, PHRASES, SONG, AUTOMATION: the selection (KNOB 1's); nothing loaded", sel_ok);
     bad += check("#94 PRESETS on TOOLS does nothing", tools_ok);
-    bad += check("#94 PRESETS elsewhere (EDIT, ENV, LFO, FX, SCL, ARP, MIXER, GLOBAL, ...): the next sound, the steps stay",
+    bad += check_fel("#94 PRESETS elsewhere (EDIT, ENV, LFO, FX, SCL, ARP, MIXER, GLOBAL, ...): the next sound, the steps stay",
                  snd_ok && n_snd >= 15u);
     bad += check("#94   SAVE held undoes each of those loads", undo_ok);
     ui_power_on();
@@ -3381,14 +3401,14 @@ static int test_layer(void)
             hold(PB[i]);                              /* (no layer of their own: a long press is a tap too) */
             ok &= !ui.home && cur_page()->fam == PF[i];
         }
-        bad += check("ENV LFO SCL ARP GLO EDIT act when let go, not on press (ENV LFO ARP held long: the same)", ok);
+        bad += check_fel("ENV LFO SCL ARP GLO EDIT act when let go, not on press (ENV LFO ARP held long: the same)", ok);
     }
     ui_power_on();
     go_page(GR_ROLL); my_steps(TSEL); ui.cursor = 0;
     btn_down(B_EDIT); frame();
     ok = step_on(&TSEL->step[0]) && ui.cursor == 0;
     btn_up(B_EDIT); frame();
-    bad += check("EDIT on STEP clears the step when let go (not on press)", ok && !step_on(&TSEL->step[0]) && ui.cursor == 1);
+    bad += check_fel("EDIT on STEP clears the step when let go (not on press)", ok && !step_on(&TSEL->step[0]) && ui.cursor == 1);
     ui_power_on(); hold(B_HOME);
     ok = ui.menu == 1; hold(B_HOME); ok &= !ui.menu;
     go_home(); hold(B_SEQ); ok &= ui.home && !ui.layer;
@@ -3674,12 +3694,12 @@ static int test_edit_cycle(void)
     btn_down(B_EDIT); frame();
     ok = ui.home;
     btn_up(B_EDIT); frame();
-    bad += check("EDIT opens EDIT 1, when let go (not on press)", ok && str_eq(cur_page()->title, "EDIT 1"));
+    bad += check_fel("EDIT opens EDIT 1, when let go (not on press)", ok && str_eq(cur_page()->title, "EDIT 1"));
     for (i = 0; i < NPAGES; i++)
         ok &= !str_eq(PAGES[i].title, "ENGINE");
     bad += check("no ENGINE page (engines are the EDIT layer's)", ok);
     set_engine_of(TSEL, 0);
-    bad += check("EDIT cycle (ANALOG): EDIT 1 EDIT 2 FILTER VOICE VOICE 2 VOICE 3 EDIT 1", engine_cycle(CYC_A, NELEM(CYC_A)));
+    bad += check_fel("EDIT cycle (ANALOG): EDIT 1 EDIT 2 FILTER VOICE VOICE 2 VOICE 3 EDIT 1", engine_cycle(CYC_A, NELEM(CYC_A)));
 #if FELUCCA_FM4
     set_engine_of(TSEL, 1);
     bad += check("EDIT cycle (DIGITAL): EDIT 1 EDIT 2 OP1..OP4 ENV OP LEVEL VOICE VOICE 2 VOICE 3 EDIT 1",
@@ -3688,7 +3708,7 @@ static int test_edit_cycle(void)
     set_engine_of(TSEL, ENGI_DIGITAL);
     {
         static const char *const CYC_F[] = {"EDIT 1", "EDIT 2", "OPERATOR", "OP ENV", "OPERATOR 2", "VOICE", "VOICE 2", "VOICE 3", "EDIT 1"};
-        bad += check("EDIT cycle (engine 1 asked for: FM6, DIGITAL retired): EDIT 1 EDIT 2 OPERATOR OP ENV OPERATOR 2 VOICE .. VOICE 3",
+        bad += check_fel("EDIT cycle (engine 1 asked for: FM6, DIGITAL retired): EDIT 1 EDIT 2 OPERATOR OP ENV OPERATOR 2 VOICE .. VOICE 3",
                      TSEL->eng_req == ENGI_FM6 && engine_cycle(CYC_F, NELEM(CYC_F)));
     }
     (void)CYC_D;
@@ -3696,7 +3716,7 @@ static int test_edit_cycle(void)
     {   /* #97: a DRUM track's lane levels on EDIT > LANES (KICK SNARE CLAP HATCL) and LANES 2 (HATOP TOM RIM BELL) */
         static const char *const CYC_K[] = {"EDIT 1", "EDIT 2", "LANES", "LANES 2", "VOICE", "VOICE 2", "VOICE 3", "EDIT 1"};
         set_engine_of(TSEL, ENGI_DRUM);
-        bad += check("EDIT cycle (DRUM): EDIT 1 EDIT 2 LANES LANES 2 VOICE VOICE 2 VOICE 3 EDIT 1", engine_cycle(CYC_K, NELEM(CYC_K)));
+        bad += check_fel("EDIT cycle (DRUM): EDIT 1 EDIT 2 LANES LANES 2 VOICE VOICE 2 VOICE 3 EDIT 1", engine_cycle(CYC_K, NELEM(CYC_K)));
         go_title("LANES 2"); frame();
         ok = TSEL->p[P_LN5] == 127;
         turn(EN_K2, -3);
@@ -3825,7 +3845,7 @@ static int test_slices(void)
     uint32_t n, j, p0, k, note;
     ui_power_on();
     set_engine_of(TSEL, 13u);                        /* SLICE CHOP: BREAK, 16 */
-    bad += check("SLICES: SLICE's EDIT cycle EDIT 1 EDIT 2 SLICES VOICE VOICE 2 VOICE 3 EDIT 1", engine_cycle(CYC_S, NELEM(CYC_S)));
+    bad += check_fel("SLICES: SLICE's EDIT cycle EDIT 1 EDIT 2 SLICES VOICE VOICE 2 VOICE 3 EDIT 1", engine_cycle(CYC_S, NELEM(CYC_S)));
     go_page(GR_SLICES); frame();
     n = slice_count();
     p0 = TSEL->p[P_E1];
@@ -3998,8 +4018,8 @@ static int test_quick_layers(void)
         key_up(white(9)); btn_up(LB[i]); frame();
         ok &= ui.home && !ui.layer;
     }
-    bad += check("GLO SCL EDIT: a tap opens the page, held past HOLD the map (no page), a key: the map at once", ok);
-    bad += check("  after a tap \"HOLD [BTN] QUICK\" until the layer has been opened once", hint);
+    bad += check_fel("GLO SCL EDIT: a tap opens the page, held past HOLD the map (no page), a key: the map at once", ok);
+    bad += check_fel("  after a tap \"HOLD [BTN] QUICK\" until the layer has been opened once", hint);
     {
         persist_t p = {0};
         p.magic = PERSIST_MAGIC; p.panel = panel;
@@ -4090,13 +4110,13 @@ static int test_quick_layers(void)
     ok &= ((a ^ b2) >> white(2)) & 1u && ((a ^ b2) >> black(4)) & 1u;   /* A, A# (G minor): blink */
     ok &= !(((a | b2) >> black(0)) & 1u);                               /* F#: not in G minor, dark */
     btn_up(B_SCL); frame();
-    bad += check("SCL + D#4, then G3: ROOT D#, G (latched); KNOB 2: SCL; LEDs: root lit, the scale breathes", ok &&
+    bad += check_fel("SCL + D#4, then G3: ROOT D#, G (latched); KNOB 2: SCL; LEDs: root lit, the scale breathes", ok &&
                  TSEL->p[P_ROOT] == 7 && TSEL->p[P_SCALE] == 2 && ui.home);
     btn_down(B_SCL); frame(); key_down(white(4)); key_up(white(4)); frame(); turn(EN_K2, 3);
     ok = TSEL->p[P_ROOT] == 0 && TSEL->p[P_SCALE] == 5;
     oct_back();
     btn_up(B_SCL); frame();
-    bad += check("  OCT- in SCL: ROOT and SCL as the layer opened", ok && TSEL->p[P_ROOT] == 7 && TSEL->p[P_SCALE] == 2);
+    bad += check_fel("  OCT- in SCL: ROOT and SCL as the layer opened", ok && TSEL->p[P_ROOT] == 7 && TSEL->p[P_SCALE] == 2);
 
     /* EDIT: the engines from F3 (NENGINES of them), sound loads with UNDO, INIT with the dialog */
     ui_power_on();
@@ -4114,9 +4134,9 @@ static int test_quick_layers(void)
     ok &= !memcmp(TSEL->step, before.step, sizeof before.step) && TSEL->p[P_SLEN] == before.p[P_SLEN] &&
           TSEL->p[P_SLCR] == SL_STUT;
     btn_up(B_EDIT); frame();
-    bad += check("EDIT + white key n: the n-th engine shown (FM6 2nd, DRUM last), while playing; steps, LEN, SLICER stay", ok);
+    bad += check_fel("EDIT + white key n: the n-th engine shown (FM6 2nd, DRUM last), while playing; steps, LEN, SLICER stay", ok);
     hold(B_SAVE);
-    bad += check("  SAVE held: UNDO back to before the layer's loads, the steps untouched",
+    bad += check_fel("  SAVE held: UNDO back to before the layer's loads, the steps untouched",
                  TSEL->eng_req == 0u && TSEL->preset == before.preset && !memcmp(TSEL->step, before.step, sizeof before.step));
     a = 0;
     ok = 1;
@@ -4127,7 +4147,7 @@ static int test_quick_layers(void)
         ok &= eng_ok(TSEL->eng_req);
     }
     btn_up(B_EDIT); frame();
-    bad += check("  the first 13 engines in PRESETS order have their white keys from F3 (ADPCM and XEN, after them, only with ENG; never DIGITAL)",
+    bad += check_fel("  the first 13 engines in PRESETS order have their white keys from F3 (ADPCM and XEN, after them, only with ENG; never DIGITAL)",
                  ok && a == LY_INIT && LY_INIT == NENG_SHOWN - FELUCCA_ADPCM - FELUCCA_XEN);
     set_engine_of(TSEL, 0);
     lay_combo(B_EDIT, white(eng_rank(3))); key_up(white(eng_rank(3))); frame();
@@ -4138,11 +4158,11 @@ static int test_quick_layers(void)
     oct_back();
     ok &= TSEL->eng_req == 0u && !memcmp(TSEL->step, before.step, sizeof before.step);
     btn_up(B_EDIT); frame();
-    bad += check("  KNOB 2: the engine's next sound, KNOB 3 FAV; OCT-: the sound as the layer opened", ok && ui.home);
+    bad += check_fel("  KNOB 2: the engine's next sound, KNOB 3 FAV; OCT-: the sound as the layer opened", ok && ui.home);
     btn_down(B_EDIT); frame(); turn(EN_K1, 1);
     ok = TSEL->eng_req == eng_step(0, 1);
     btn_up(B_EDIT); frame();
-    bad += check("  KNOB 1: the next engine", ok);
+    bad += check_fel("  KNOB 1: the next engine", ok);
     {                                                   /* #124: SAMPLE's alias (1 = PIANO) is not a stop on KNOB 2 */
         uint32_t tot, n, c0, c1, c2, seen = 0, alias = 0;
         set_engine_of(TSEL, ENGI_SAMPLE); go_home(); frame();
@@ -4171,7 +4191,7 @@ static int test_quick_layers(void)
         }
         ok &= seen == (1u << tot) - 1u && TSEL->preset == 0u && !alias;
         btn_up(B_EDIT); frame();
-        bad += check("  #124 SAMPLE: KNOB 2 right PIANO, FLUTE, SAX (No. 1 2 3), both ways round the list, never the alias", ok);
+        bad += check_fel("  #124 SAMPLE: KNOB 2 right PIANO, FLUTE, SAX (No. 1 2 3), both ways round the list, never the alias", ok);
     }
     song.playing = 0;
     lay_combo(B_EDIT, white(LY_INIT));
@@ -4182,7 +4202,7 @@ static int test_quick_layers(void)
     ok &= ui.home && ui.confirm == CF_INIT_SOUND;
     TSEL->p[P_E0] = (int16_t)(TSEL->p[P_E0] + 5);
     press(B_OCTUP);
-    bad += check("EDIT + the key after the engines: INITIALIZE SOUND? dialog (closes the layer, no tap); OCT+ inits", ok && !ui.confirm &&
+    bad += check_fel("EDIT + the key after the engines: INITIALIZE SOUND? dialog (closes the layer, no tap); OCT+ inits", ok && !ui.confirm &&
                  msg_is("SOUND INIT") && TSEL->p[P_E0] == ENGINES[eng_step(0, 1)]->presets[0].e[0]);
 
     /* no layer in the menu or a dialog: GLO + a key plays */
@@ -4245,7 +4265,7 @@ static int test_bughunt_ui(void)
         ok = TSEL->eng_req == ENGI_FM6 && !memcmp(mine, fm6_patch[1], FP_SIZE);
         hold(B_SAVE);                                   /* REDO */
         frame();
-        bad += check("UNDO of a sound load on FM6: the track's edited patch back; REDO: the load's",
+        bad += check_fel("UNDO of a sound load on FM6: the track's edited patch back; REDO: the load's",
                      ok && memcmp(mine, next, FP_SIZE) && !memcmp(next, fm6_patch[1], FP_SIZE));
         hold(B_SAVE); frame();                          /* (the edited patch again) */
         btn_down(B_EDIT); frames(500);                  /* EDIT layer: another engine, then OCT- */
@@ -4253,7 +4273,7 @@ static int test_bughunt_ui(void)
         ok = ui.layer == LAYER_EDIT && TSEL->eng_req != ENGI_FM6;
         oct_back();
         btn_up(B_EDIT); frame();
-        bad += check("  the EDIT layer's OCT- after an engine pick: FM6 with the track's edited patch",
+        bad += check_fel("  the EDIT layer's OCT- after an engine pick: FM6 with the track's edited patch",
                      ok && TSEL->eng_req == ENGI_FM6 && !memcmp(mine, fm6_patch[1], FP_SIZE));
     }
     {   /* 2b: a patch the editor sends between two preset loads is a new starting point: UNDO brings it back */
@@ -4350,7 +4370,7 @@ static int test_bughunt_ui(void)
         ok &= song.sel == 0u;
         btn_up(B_EDIT); frame(); go_home(); frame();
         turn(EN_ALGO, 1);
-        bad += check("ALGORITHM ignored with a layer's button held (OCT- puts back all); then T2",
+        bad += check_fel("ALGORITHM ignored with a layer's button held (OCT- puts back all); then T2",
                      ok && song.sel == 1u);
     }
     /* 6: TOOLS: each column its own ready check; nothing to do says so (not STOP TO EDIT) */
@@ -4388,7 +4408,7 @@ static int test_bughunt_ui(void)
             ok &= ui.home;
         }
     }
-    bad += check("REC in every layer: arms the track and starts PLAY; the layer stays, no page", ok);
+    bad += check_fel("REC in every layer: arms the track and starts PLAY; the layer stays, no page", ok);
     /* 8: the OCT- LED lit in the SET layers (OCT- = UNDO), OCT+ dark; FX (HOLD): the octave as usual */
     ok = 1;
     {
@@ -4407,7 +4427,7 @@ static int test_bughunt_ui(void)
         ok &= ui.layer == LAYER_FX && oct_leds() == 0u;
         btn_up(B_FX); frame();
     }
-    bad += check("SET layers: the OCT- LED lit (UNDO), OCT+ dark; after: the octave; FX: the octave", ok);
+    bad += check_fel("SET layers: the OCT- LED lit (UNDO), OCT+ dark; after: the octave; FX: the octave", ok);
     /* 9: no "HOLD [EDIT] QUICK" over NAME (EDIT tapped on USER / PROJECT renames) */
     ui_power_on();
     layer_seen = 0;
@@ -4419,7 +4439,7 @@ static int test_bughunt_ui(void)
     ui_power_on();
     layer_seen = 0;
     press(B_EDIT);
-    bad += check("EDIT tap = RENAME on USER: no layer hint over NAME (elsewhere the hint as before)",
+    bad += check_fel("EDIT tap = RENAME on USER: no layer hint over NAME (elsewhere the hint as before)",
                  ok && msg_is("HOLD [EDIT] QUICK"));
     return bad;
 }
@@ -4439,19 +4459,19 @@ static int test_chord_page(void)
     ok = str_eq(cur_page()->title, "SCL");
     press(B_SCL); frames(400);
     ok &= str_eq(cur_page()->title, "CHORD") && cur_page()->graph == GR_CHORD && cur_page()->fam == FAM_SCL;
-    bad += check("SCL tapped again: the CHORD page (CHRD VOIC, the chord graph)", ok && cur_page()->id[0] == P_CHRD &&
+    bad += check_fel("SCL tapped again: the CHORD page (CHRD VOIC, the chord graph)", ok && cur_page()->id[0] == P_CHRD &&
                  cur_page()->id[1] == P_VOIC);
     memset(host_screen, 0, sizeof host_screen); ui.force = 1; ui_draw();
     bad += check("  CHRD OFF: the page says what to do, MONO gray", screen_gray());
     turn(EN_K1, 1); frame();
     turn(EN_K2, 1); frame();
-    bad += check("  KNOB 1: CHRD DIA3, KNOB 2: VOIC OPEN", t->p[P_CHRD] == CH_DIA3 && t->p[P_VOIC] == VC_OPEN);
+    bad += check_fel("  KNOB 1: CHRD DIA3, KNOB 2: VOIC OPEN", t->p[P_CHRD] == CH_DIA3 && t->p[P_VOIC] == VC_OPEN);
     key_down(7); frame();                                          /* C4 in C (SCALE CHR: the major of C) */
     ok = gates() == 3u && chord_last[song.sel].root == 60;
     memset(host_screen, 0, sizeof host_screen); ui.force = 1; ui_draw();
     ok &= screen_gray();
     key_up(7); frame();
-    bad += check("  a key plays the chord, the graph shows it (C), MONO gray", ok && !gates());
+    bad += check_fel("  a key plays the chord, the graph shows it (C), MONO gray", ok && !gates());
     t->p[P_CHRD] = CH_MIN7; t->p[P_VOIC] = VC_BASS;
     apply_preset_to(t, 1);
     bad += check("  a sound load keeps CHRD and VOIC (SCL settings)", t->p[P_CHRD] == CH_MIN7 && t->p[P_VOIC] == VC_BASS);
@@ -4471,7 +4491,7 @@ static int test_chord_page(void)
     ok &= t->p[P_ROOT] == 2;
     oct_back();
     btn_up(B_SCL); frame();
-    bad += check("SCL layer: KNOB 1 ROOT, 3 CHRD, 4 VOIC (QNT TRN untouched); OCT- puts them back", ok &&
+    bad += check_fel("SCL layer: KNOB 1 ROOT, 3 CHRD, 4 VOIC (QNT TRN untouched); OCT- puts them back", ok &&
                  t->p[P_CHRD] == CH_OFF && t->p[P_VOIC] == VC_CLOSE && t->p[P_ROOT] == 0 && ui.home);
     btn_down(B_SCL); frames(800);
     memset(host_screen, 0, sizeof host_screen); ui.force = 1; ui_draw();
@@ -4976,7 +4996,7 @@ static int test_bughunt_ui2(void)
             ok &= (ui.confirm == CF_INIT_SOUND) == (p == LY_INIT);
             key_up(white(p)); btn_up(B_EDIT); frame();
         }
-        bad += check("EDIT: INIT's map cell (after the engines) and its key agree", ok);
+        bad += check_fel("EDIT: INIT's map cell (after the engines) and its key agree", ok);
     }
     return bad;
 }
@@ -5111,14 +5131,14 @@ static int test_fm4_retired(void)
         if (e < NENGINES)
             seen |= 1u << e;
     }
-    bad += check("PRESETS: the list holds every engine's presets but DIGITAL's", seen == all && NENG_SHOWN == NENGINES - 1u);
+    bad += check_fel("PRESETS: the list holds every engine's presets but DIGITAL's", seen == all && NENG_SHOWN == NENGINES - 1u);
     go_page(GR_BROWSE);
     set_engine_of(TSEL, 0);
     for (i = 0, seen = 0; i < NENG_SHOWN; i++) {
         turn(EN_K2, 1);
         seen |= 1u << TSEL->eng_req;
     }
-    bad += check("PRESETS KNOB 2: the engines in order, DIGITAL skipped, back to the first",
+    bad += check_fel("PRESETS KNOB 2: the engines in order, DIGITAL skipped, back to the first",
                  seen == all && TSEL->eng_req == 0u && eng_step(0, 1) == ENGI_FM6 && eng_step(ENGI_FM6, 1) == 2u &&
                  eng_step(ENGI_FM6, -1) == 0u &&
                  eng_step(0, -1) == (FELUCCA_XEN ? ENGI_XEN : FELUCCA_ADPCM ? ENGI_ADPCM : ENGI_DRUM));
@@ -5146,7 +5166,7 @@ static int test_fm4_retired(void)
             last = e;
             r++;
         }
-        bad += check("engines shown ANALOG FM6 PHASE ... NOISE SLICE DRUM ADPCM XEN (ENGINE_ORDER); PRESETS lists them so",
+        bad += check_fel("engines shown ANALOG FM6 PHASE ... NOISE SLICE DRUM ADPCM XEN (ENGINE_ORDER); PRESETS lists them so",
                      ok && r == NENG_SHOWN);
     }
     /* a user preset stored with engine 1: kept as it is, it loads as FM6 with the converted patch */
@@ -5530,9 +5550,9 @@ static int test_breath(void)
                     okl &= !ui.layer && !fm1_led_breath[t];
             }
     settings_leds = LEDS_DIM;
-    bad += check("#119 FX GLO SCL EDIT, held and locked, every LEDS mode: the keys that can be pressed breathe", ok);
-    bad += check("  ..held / in effect lit, never the glow, the layer's button breathes, steady over time", ok);
-    bad += check("  ..closed: nothing breathes", okl);
+    bad += check_fel("#119 FX GLO SCL EDIT, held and locked, every LEDS mode: the keys that can be pressed breathe", ok);
+    bad += check_fel("  ..held / in effect lit, never the glow, the layer's button breathes, steady over time", ok);
+    bad += check_fel("  ..closed: nothing breathes", okl);
     bad += check("  ..the breath's peak follows LEDS (DIM LO ~30 % of lit, else ~60 %)", okm);
     /* OCT+ in a dialog: breathing, OCT- lit, in every mode */
     for (m = 0; m < 4u; m++) {
@@ -6613,7 +6633,7 @@ static int test_layer_knob_leak(void)
                 if (b == 0u && pg < NPAGES && PAGES[pg].graph == GR_ARP && trk[0].p[P_AMODE] == lk_p[0][P_AMODE])
                     arp_fx++;
             }
-    bad += check("#39 FX / GLO / SCL / EDIT + KNOB 1..4, let go while turning: no page under the layer changes",
+    bad += check_fel("#39 FX / GLO / SCL / EDIT + KNOB 1..4, let go while turning: no page under the layer changes",
                  !fails && arp_fx == 4u);
     /* the quiet time is short: KNOB 1 edits the page again 0.3 s after FX */
     ui_power_on();
@@ -6751,7 +6771,7 @@ static int test_layer_knob_race(void)
                                    pg < NPAGES ? PAGES[pg].title : "HOME");
                     }
                 }
-    bad += check("#102 FX GLO SCL EDIT (held, combo, locked) x KNOB 1..4, detents counted mid-pass: the layer's only",
+    bad += check_fel("#102 FX GLO SCL EDIT (held, combo, locked) x KNOB 1..4, detents counted mid-pass: the layer's only",
                  !fails && runs > 400u);
     /* HOME, REC armed and playing: FX's macros and GLO's T2..T4 levels record nothing into T1's automation */
     ok = 1;
@@ -7128,8 +7148,8 @@ static int test_layer_lock(void)
         frames(16);
         okk &= !ui.lock && !ui.layer && !ui.home && ui.page == pg;
     }
-    bad += check("#83 FX GLO SCL EDIT double tapped: the map stays open with no button held, over the page as it was", ok);
-    bad += check("  a tap of the button closes it, no page opens", okk);
+    bad += check_fel("#83 FX GLO SCL EDIT double tapped: the map stays open with no button held, over the page as it was", ok);
+    bad += check_fel("  a tap of the button closes it, no page opens", okk);
     {   /* #183: in every lock PLAY starts and stops (GLO's lock no RESTART: that needs GLO held) */
         static const uint8_t PB[6] = {B_FX, B_GLO, B_SCL, B_EDIT, B_SEQ, B_REC};
         static const uint8_t PL[6] = {LAYER_FX, LAYER_GLO, LAYER_SCL, LAYER_EDIT, LAYER_SEQ, LAYER_REC};
@@ -7161,7 +7181,7 @@ static int test_layer_lock(void)
                 printf("    #183: %s locked, PLAY does not start / stop\n", LAYERS[PL[i]].head);
             ok &= okk;
         }
-        bad += check("#183 FX GLO SCL EDIT SEQ REC locked: PLAY starts and stops (no RESTART without GLO held)", ok);
+        bad += check_fel("#183 FX GLO SCL EDIT SEQ REC locked: PLAY starts and stops (no RESTART without GLO held)", ok);
     }
     /* the keys and KNOB 1..4 act as held */
     ui_power_on();
@@ -7198,7 +7218,7 @@ static int test_layer_lock(void)
     ok = TSEL->p[P_ROOT] == 7 && !gates();
     turn(EN_K2, 1);
     ok &= TSEL->p[P_SCALE] == 1 && str_eq(cur_page()->title, "ENV");
-    bad += check("  SCL locked: a key sets ROOT, KNOB 2 SCL, the page stays ENV", ok);
+    bad += check_fel("  SCL locked: a key sets ROOT, KNOB 2 SCL, the page stays ENV", ok);
     ui_power_on();
     go_title("ENV"); frame();
     press(B_EDIT); press(B_EDIT); frames(100);
@@ -7208,7 +7228,7 @@ static int test_layer_lock(void)
     key_down(white(LY_INIT)); frame(); key_up(white(LY_INIT)); frame();   /* INIT: the dialog closes it */
     ok &= ui.confirm == CF_INIT_SOUND && !ui.lock && !ui.layer;
     press(B_OCTDN);
-    bad += check("  EDIT locked: KNOB 1 the engine; INIT's dialog closes the lock", ok);
+    bad += check_fel("  EDIT locked: KNOB 1 the engine; INIT's dialog closes the lock", ok);
     /* closing: another page button opens its page, HOME goes home, another layer's tap its page, the menu */
     ui_power_on();
     go_title("ENV"); frame();
@@ -7226,7 +7246,7 @@ static int test_layer_lock(void)
     hold(B_HOME);
     ok &= ui.menu && !ui.lock && !ui.layer;
     hold(B_HOME);
-    bad += check("  LFO, HOME, another layer's button, the menu close it (and act as always)", ok);
+    bad += check_fel("  LFO, HOME, another layer's button, the menu close it (and act as always)", ok);
     ui_power_on();
     go_title("ENV"); frame();
     press(B_GLO); press(B_GLO); frames(100);
@@ -7266,7 +7286,7 @@ static int test_layer_lock(void)
     lay_combo(B_SCL, white(2));
     key_up(white(2)); btn_up(B_SCL); frame(); frames(400);
     ok &= !ui.layer && !ui.lock && TSEL->p[P_ROOT] == 9 && cur_page()->fam == FAM_SCL;
-    bad += check("  unchanged: a tap opens the page, slow taps cycle, a tap then a peek or a combo: no lock", ok);
+    bad += check_fel("  unchanged: a tap opens the page, slow taps cycle, a tap then a peek or a combo: no lock", ok);
     ui_power_on();
     go_page(GR_TRK); frame();
     press(B_GLO); frames(16);
@@ -7975,7 +7995,7 @@ static int test_browse_no_pattern(void)
         }
     }
     if (!ok || loads < 200u || pat_hints <= 10u) printf("  ok %d loads %u hints %u\n", ok, loads, pat_hints);
-    bad += check("#51 every sound browsed (HOME, PRESETS; stopped, playing): no step, ARP off, nothing held, no start",
+    bad += check_fel("#51 every sound browsed (HOME, PRESETS; stopped, playing): no step, ARP off, nothing held, no start",
                  ok && loads >= 200u && pat_hints > 10u);
     return bad;
 }
@@ -8108,14 +8128,14 @@ static int test_click_menu(void)
     events_block(CTL);
     frame();
     ok &= !seq_counting() && !song.playing && (song.rec & 1u) && px_at(16, CI_Y + 4) == px_at(16 + 56, CI_Y + 4);
-    bad += check("PLAY while counting in stops it: nothing plays, still armed, the page back", ok);
+    bad += check_fel("PLAY while counting in stops it: nothing plays, still armed, the page back", ok);
     press(B_PLAY);
     events_block(CTL);
     ok = seq_counting() && cin_left == 4u;
     for (i = 0; i < 4u; i++) cin_beat();
     frame();
     ok &= !seq_counting() && song.playing && trk[0].seq_idx == 0u && px_at(16, CI_Y + 4) == px_at(16 + 56, CI_Y + 4);
-    bad += check("PLAY armed and stopped: the count-in again; at its end the sequencer plays from step 1, the page back", ok);
+    bad += check_fel("PLAY armed and stopped: the count-in again; at its end the sequencer plays from step 1, the page back", ok);
     press(B_PLAY);
     events_block(CTL);
     menu_put(MI_COUNTIN, 0u);
@@ -8213,7 +8233,7 @@ static int test_bpm_lock(void)
     b0 = song.g[G_BPM];
     turn(EN_SELECT, 2);
     ok = song.g[G_BPM] == b0 + 2 && !msg_is("BPM LOCKED") && str_eq(menu_flag(MI_BPMLOCK)->name[0], "OFF");
-    bad += check("#58 BPM LOCK OFF (the default): SELECT sets the tempo as before", ok);
+    bad += check_fel("#58 BPM LOCK OFF (the default): SELECT sets the tempo as before", ok);
 
     hold(B_HOME);
     ui.menu_sel = MI_BPMLOCK;
@@ -8248,7 +8268,7 @@ static int test_bpm_lock(void)
     turn(EN_SELECT, 1);
     ok &= msg_is("BPM LOCKED");                                       /* (a new burst: said again) */
     ok &= text_w(&AF_S, "BPM LOCKED") <= 236 - 106;                   /* (fits the header's message zone) */
-    bad += check("#58 BPM LOCK ON: SELECT leaves the tempo on HOME and the pages, \"BPM LOCKED\" once per turn burst", ok);
+    bad += check_fel("#58 BPM LOCK ON: SELECT leaves the tempo on HOME and the pages, \"BPM LOCKED\" once per turn burst", ok);
 
     /* ON: HOME > CLOCK's BPM knob (up to 1.1.5 GLO > GLOBAL's) */
     go_home(); press(B_HOME); press(B_HOME); frame();   /* (HOME > MIXER > CLOCK) */
@@ -8299,7 +8319,7 @@ static int test_bpm_lock(void)
         go_home(); frame();
         turn(EN_SELECT, 1);
         ok &= song.g[G_BPM] == b0 + 1;
-        bad += check("#58 BPM LOCK saved with the settings; settings from before it: OFF (idempotent)", ok);
+        bad += check_fel("#58 BPM LOCK saved with the settings; settings from before it: OFF (idempotent)", ok);
     }
     ui_prefs = 0;
     ui_power_on(); frame();
@@ -9206,7 +9226,7 @@ static int test_fm6_ops(void)
     ui_power_on();
     song.sel = 1;                                    /* T2: FM6 PAD (SLOT F5) */
     tr = song.sel;
-    bad += check("FM6 ops: FM6's EDIT cycle EDIT 1 EDIT 2 OPERATOR OP ENV OPERATOR 2 VOICE VOICE 2 EDIT 1",
+    bad += check_fel("FM6 ops: FM6's EDIT cycle EDIT 1 EDIT 2 OPERATOR OP ENV OPERATOR 2 VOICE VOICE 2 EDIT 1",
                  TSEL->eng_req == ENGI_FM6 && engine_cycle(CYC_F, NELEM(CYC_F)));
     ok = TSEL->p[P_E7] == 4 && fm6_slot[tr] == 4u;
     go_title("OPERATOR"); frame();
@@ -9810,7 +9830,7 @@ static int test_edit_quick_actions(void)
     ok &= drum_mute[3] == 1u && msg_is("TOM ON");
     btn_up(B_EDIT); frame();
     ok &= drum_mute[3] == 1u && ui.home && !ui.layer;
-    bad += check("  DRUM: EDIT + black key 1 / 6: KICK / TOM muted (latched; LEDs dark), again: on (lit); 9..11 dark", ok);
+    bad += check_fel("  DRUM: EDIT + black key 1 / 6: KICK / TOM muted (latched; LEDs dark), again: on (lit); 9..11 dark", ok);
     ok = undo.trk != 4u && motion_count(TSEL) == 0u && !lys.loaded;
     bad += check("  the mutes take no undo copy, record nothing (no sound load)", ok);
 
@@ -9835,7 +9855,7 @@ static int test_edit_quick_actions(void)
     oct_back();                                       /* OCT-: DRUM back, the mutes as the layer opened (KICK) */
     btn_up(B_EDIT); frame();
     ok &= TSEL->eng_req == ENGI_DRUM && drum_mute[3] == 1u;
-    bad += check("  a white key loads its engine (the mutes go with the sound); ANALOG's black keys dark, inert; OCT- back", ok);
+    bad += check_fel("  a white key loads its engine (the mutes go with the sound); ANALOG's black keys dark, inert; OCT- back", ok);
 
     /* OCT-: the mutes as the layer opened */
     btn_down(B_EDIT); frames(500);
@@ -9846,7 +9866,7 @@ static int test_edit_quick_actions(void)
     oct_back();
     ok &= drum_mute[3] == 1u && msg_is("MUTES PUT BACK") && ui.layer == LAYER_EDIT;
     btn_up(B_EDIT); frame();
-    bad += check("  OCT- in the layer: the lanes' mutes as it opened (KICK muted, CLAP BELL not)", ok && drum_mute[3] == 1u);
+    bad += check_fel("  OCT- in the layer: the lanes' mutes as it opened (KICK muted, CLAP BELL not)", ok && drum_mute[3] == 1u);
 
     /* locked (a double tap), and while playing */
     go_title("ENV"); frame();
@@ -9858,14 +9878,14 @@ static int test_edit_quick_actions(void)
     ok &= drum_mute[3] == 1u && ui.lock == LAYER_EDIT;
     press(B_EDIT); frames(16);
     ok &= !ui.lock && !ui.layer && drum_mute[3] == 1u;
-    bad += check("  EDIT locked: a black key toggles its lane, OCT- puts it back; closed: kept", ok);
+    bad += check_fel("  EDIT locked: a black key toggles its lane, OCT- puts it back; closed: kept", ok);
     song.playing = 1;
     btn_down(B_EDIT); frames(500);
     key_down(black(3)); frame(); key_up(black(3)); frame();
     ok = drum_mute[3] == (1u | 8u) && song.playing && msg_is("HATCL MUTED");
     btn_up(B_EDIT); frame();
     song.playing = 0;
-    bad += check("  while playing: HATCL muted at once", ok && drum_mute[3] == 9u);
+    bad += check_fel("  while playing: HATCL muted at once", ok && drum_mute[3] == 9u);
 
     /* the kit's own names: KIT 66 plays a conga on TOM */
     TSEL->p[P_E0] = 6;                                /* (DK_66) */
@@ -9875,7 +9895,7 @@ static int test_edit_quick_actions(void)
     ok &= msg_is("CONGA MUTED") && drum_mute[3] == (9u | 32u);
     btn_up(B_EDIT); frame();
     TSEL->p[P_E0] = 0;
-    bad += check("  a model kit: the cells and messages its lanes' names (CG, CONGA MUTED)", ok);
+    bad += check_fel("  a model kit: the cells and messages its lanes' names (CG, CONGA MUTED)", ok);
 
     /* the grid shows them (its signature changes: redrawn) */
     go_page(GR_ROLL); frame();
@@ -10038,10 +10058,186 @@ static int test_ux18(void)
     return bad;
 }
 
+#if FELUCCA_XENOSYNTH
+/* FM-1 Xenosynth (docs/xenosynth/SPEC.md, "Tech spec: UI and control changes"): the power-on tracks, the HOME graph,
+ * SELECT through the pages (the tempo on GLO + SELECT, HOME > CLOCK, MENU > SELECT BPM), PRESETS by the track's engine,
+ * ALGORITHM, SCL and EDIT reserved, OCT by a period */
+static int test_xenosynth(void)
+{
+    int bad = 0, ok;
+    uint32_t total, k, n;
+    int16_t bpm, *vp;
+    uint32_t sig;
+    host_power_xen = 1;
+    ui_power_on();
+    host_power_xen = 0;
+    frames(200);
+    ok = trk[0].eng_req == ENGI_XEN && trk[0].preset == 0u && trk[1].eng_req == ENGI_XEN && trk[1].preset == 4u &&
+         trk[2].eng_req == ENGI_XEN && trk[2].preset == 6u && trk[3].eng_req == ENGI_DRUM && song.sel == 0u && ui.home;
+    bad += check("xenosynth power-on: T1 HARMONIC 12, T2 19 BELL, T3 GLASS 7 (XEN), T4 DRUM; HOME on T1", ok);
+    ok = xen_graph_on() && xen_diss_done() && xen_diss_accents() == 3 && xen_diss_tick(5) && xen_diss_tick(7) &&
+         xen_diss_tick(12) && !xen_diss_tick(4) && !xen_diss_tick(6);
+    bad += check("  HOME: the dissonance graph, done; 12-EDO: 3 of 12 in dips (4th, 5th, octave)", ok);
+    sig = ui.graph_sig;
+    frames(160);
+    bad += check("  nothing changes: the graph is not drawn again", ui.graph_sig == sig);
+    n = xen_diss_serial();
+    turn(EN_K1 + 2u, 6);                          /* KNOB 3: S 2.000 -> 2.030 */
+    frame();
+    frame();
+    ok = TSEL->p[P_E2] == 6 && xen_diss_serial() != n && xen_diss_coarse_ready() && ui.graph_sig != sig;
+    frames(100);
+    ok &= xen_diss_done();
+    bad += check("  KNOB 3 (S): a new coarse curve within 2 frames, the full one after, redrawn", ok);
+    TSEL->p[P_E2] = 0;
+    frames(100);
+    sig = ui.graph_sig;
+    TSEL->p[P_E0] = 19;                           /* EDO: ticks at once, no recompute */
+    frame();
+    ok = ui.graph_sig != sig && xen_diss_done();
+    TSEL->p[P_E0] = 12;
+    frame();
+    bad += check("  EDO: the ticks redrawn at once (the curve kept)", ok);
+
+    /* SELECT: XEN's HOME pages; the open menu's pages; the tempo elsewhere */
+    bpm = song.g[G_BPM];
+    turn(EN_SELECT, 1);
+    ok = xen_home_pg == 1u && home_param(0, &vp) && vp == &TSEL->p[P_E4] && home_param(1, &vp) &&
+         vp == &TSEL->p[P_E6] && home_param(2, &vp) && vp == &TSEL->p[P_E7] && song.g[G_BPM] == bpm && ui.home;
+    turn(EN_SELECT, 1);
+    ok &= xen_home_pg == 0u && home_param(0, &vp) && vp == &TSEL->p[P_E1] && home_param(1, &vp) && vp == &TSEL->p[P_E0];
+    turn(EN_SELECT, -1);
+    ok &= xen_home_pg == 1u;
+    bad += check("SELECT on HOME: XEN's page 2 (TILT LOCK DICE), page 1 again, round; no tempo change", ok);
+    press(B_ENV);
+    ok = !ui.home && str_eq(cur_page()->title, "ENV");
+    turn(EN_SELECT, 1);
+    ok &= str_eq(cur_page()->title, "ENV DEST");
+    turn(EN_SELECT, 1);
+    ok &= str_eq(cur_page()->title, "ENV") && song.g[G_BPM] == bpm;
+    bad += check("SELECT on ENV: ENV DEST, ENV (as ENV pressed again)", ok);
+    press(B_HOME);
+    ok = ui.home && xen_home_pg == 0u;
+    bad += check("HOME: XEN's page 1", ok);
+    btn_down(B_GLO);
+    frame();
+    turn(EN_SELECT, 1);
+    turn(EN_SELECT, 1);
+    turn(EN_SELECT, 1);
+    btn_up(B_GLO);
+    frames(400);                                  /* (#39: KNOB 1..4 quiet a while after a layer) */
+    ok = song.g[G_BPM] == bpm + 3 && ui.home && xen_home_pg == 0u;
+    go_title("CLOCK");
+    turn(EN_K1, -1);
+    turn(EN_K1, -1);
+    turn(EN_K1, -1);
+    ok &= song.g[G_BPM] == bpm;
+    menu_put(MI_SELECT, SEL_BPM);
+    ok &= sel_mode() == SEL_BPM && menu_get(MI_SELECT) == SEL_BPM;
+    go_home();
+    turn(EN_SELECT, 1);
+    turn(EN_SELECT, 1);
+    ok &= song.g[G_BPM] == bpm + 2 && xen_home_pg == 0u;
+    menu_put(MI_SELECT, SEL_PAGE);
+    ok &= sel_mode() == SEL_PAGE && ui_prefs2 == 0u;
+    song.g[G_BPM] = bpm;
+    bad += check("tempo: GLO + SELECT, HOME > CLOCK KNOB 1, MENU > SELECT BPM (PAGE: the stored 0)", ok);
+
+    /* PRESETS: the track's engine only, factory first, then its user presets */
+    trk[0].eng_req = 0;                           /* (a user preset of ANALOG in slot 1, of XEN in slot 3) */
+    set_engine_of(TSEL, 0);
+    up_store(0, "ANALOG ONE");
+    set_engine_of(TSEL, ENGI_XEN);
+    apply_preset_to(TSEL, 3);
+    up_store(2, "MY BP");
+    apply_preset_to(TSEL, 0);
+    TSEL->user = 0;
+    frame();
+    preset_pos(&total);
+    ok = total == ENGINES[ENGI_XEN]->npresets + 1u;
+    for (k = 0; k < total; k++) {
+        turn(EN_PRESET, 1);
+        ok &= TSEL->eng_req == ENGI_XEN && (k + 1u < ENGINES[ENGI_XEN]->npresets ? TSEL->preset == k + 1u && !TSEL->user :
+                                           k + 1u == total - 1u ? TSEL->user == 3u : TSEL->preset == 0u);
+    }
+    bad += check("PRESETS on T1: the 8 XEN presets, then the XEN user preset (not ANALOG's), round", ok);
+    go_title("PRESETS");
+    turn(EN_K1 + 1u, 1);                          /* the PRESETS page's ENG knob: the engine stays */
+    ok = TSEL->eng_req == ENGI_XEN;
+    go_home();
+    for (k = 0; k < 3u; k++)
+        turn(EN_ALGO, 1);                         /* (a track a turn) */
+    ok &= song.sel == 3u && !xen_graph_on();
+    preset_pos(&total);
+    ok &= total == preset_shown(ENGI_DRUM);
+    for (k = 0; k < total + 1u; k++) {
+        turn(EN_PRESET, 1);
+        ok &= TSEL->eng_req == ENGI_DRUM;
+    }
+    turn(EN_ALGO, -1);
+    turn(EN_ALGO, -1);
+    ok &= song.sel == 1u && xen_graph_on() && TSEL->eng_req == ENGI_XEN;
+    bad += check("PRESETS on T4: the DRUM kits only; ALGORITHM selects the tracks (T4: the scope)", ok);
+    up_put(0, 0);
+    up_put(2, 0);
+
+    /* SCL and EDIT: reserved */
+    go_home();
+    ui_leds();                                    /* (its first call maps the LEDs: then ours) */
+    memset(led_pos, 0xFF, sizeof led_pos);
+    led_pos[panel.btn[B_SCL]] = 0u << 3 | 1u;
+    led_pos[panel.btn[B_EDIT]] = 0u << 3 | 2u;
+    led_pos[panel.btn[B_HOME]] = 0u << 3 | 3u;
+    press(B_SCL);
+    ok = ui.home && msg_is("COMING SOON");
+    ui.msg_t = 0;
+    press(B_EDIT);
+    ok &= ui.home && msg_is("COMING SOON");
+    btn_down(B_EDIT);
+    frames(800);
+    ok &= !ui.layer && ui.home;
+    btn_up(B_EDIT);
+    frame();
+    ui_leds();
+    ok &= (fm1_led[0] & 6u) == 0u && (fm1_led[0] & 8u) != 0u && !(fm1_led_breath[0] & 6u);
+    led_pos_init();
+    bad += check("SCL, EDIT: COMING SOON, no page, no layer when held; their LEDs dark", ok);
+    btn_down(B_SCL);
+    frame();
+    key_down(7);
+    frame();
+    ok = kb_chn[7] != 0u && !ui.layer;
+    key_up(7);
+    btn_up(B_SCL);
+    frames(100);
+    bad += check("  SCL held: the keys still play", ok);
+
+    /* OCT: a period, N steps */
+    song.octave = 0;
+    trk[1].p[P_ROOT] = 0;
+    ok = TSEL == &trk[1] && TSEL->p[P_E0] == 19 && ENGINES[ENGI_XEN]->keys(TSEL, 0) == 60;
+    press(B_OCTUP);
+    ok &= song.octave == 1 && ENGINES[ENGI_XEN]->keys(TSEL, 0) == 79 && ENGINES[ENGI_XEN]->keys(TSEL, 5) == 84;
+    key_down(0);
+    ok &= kb_chn[0] && kb_chord[0][0] == 79u;
+    key_up(0);
+    press(B_OCTDN);
+    press(B_OCTDN);
+    ok &= song.octave == -1 && ENGINES[ENGI_XEN]->keys(TSEL, 0) == 41;
+    press(B_OCTUP);
+    bad += check("OCT+ / OCT- on 19 BELL: the keys move by 19 steps (one period)", ok && song.octave == 0);
+    ui_power_on();
+    return bad;
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     int bad = 0;
+#if FELUCCA_XENOSYNTH
+    bad += test_xenosynth();
+#endif
     bad += test_large_face();
     bad += test_sound_loads();
     bad += test_patterns();

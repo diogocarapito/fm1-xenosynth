@@ -1037,7 +1037,8 @@ static void edit_param(uint32_t slot, int32_t steps)
         if (slot == 0u) {
             preset_step(steps);
         } else if (slot == 1u) {
-            select_engine(eng_step(TSEL->eng_req, steps));
+            if (!FELUCCA_XENOSYNTH)                       /* (FM-1 Xenosynth: the track's engine is fixed, ui_xen.c) */
+                select_engine(eng_step(TSEL->eng_req, steps));
         } else if (slot == 2u) {
             preset_mark(steps > 0);
         } else if (slot == 3u) {                          /* LIST: ALL FAV BASS .. OTHER (ui.c list_mode), no wrap */
@@ -1446,6 +1447,20 @@ static int page_tap(uint32_t b)
     return 0;
 }
 
+#if FELUCCA_XENOSYNTH
+/* FM-1 Xenosynth: SCL and EDIT are reserved for the sound-design menus to come, so their pages and quick layers are off
+ * and their LEDs stay dark (no page of theirs opens). EDIT keeps its actions on the pages that are no sound menu:
+ * DETAIL and STEP (clear the step), AUTOMATION (delete the row), USER and PROJECT (rename), at the press */
+static void xen_reserved(uint32_t b)
+{
+    uint32_t g = ui.home ? (uint32_t)GR_NONE : cur_page()->graph;
+    if (b == B_EDIT && (detail_on() || (song.seq_mode && g == GR_ROLL) || g == GR_EVENTS || g == GR_USER || g == GR_SLOTS))
+        page_tap(b);
+    else
+        ui_message("COMING SOON");
+}
+#endif
+
 /* a track whose sound's sample is missing (engines.c snd_missing: an empty user slot, a built-in set this build lacks;
  * it plays a sine): the no-file icon and NO SAMPLE (ui.c MSG_NO_SAMPLE). Once per track and source: at power-on, a sound
  * or project load, SRC / SET turned, a slot erased; again after another source or a project load. One a frame; after
@@ -1778,9 +1793,14 @@ static void ui_input(void)
         case B_SAVE:
         case B_FX:                                      /* the layers' buttons: ui_layer.c */
         case B_GLO:
+        case B_HOME:
+            break;
         case B_SCL:
         case B_EDIT:
-        case B_HOME:
+#if FELUCCA_XENOSYNTH
+            if (!lay)                                   /* (FM-1 Xenosynth: no layer of their own; another's: a combo) */
+                xen_reserved(b);
+#endif
             break;
         case B_OCTDN:
         case B_OCTUP: {

@@ -30,7 +30,14 @@ run "XEN dissonance curve: 20 settings against the double-precision reference, s
 $CC -O2 -w $I -o "$OUT/regress" tests/regress.c -lm
 run "every engine's renders = tests/golden.txt" "$OUT/regress" tests/golden.txt tests/cpu_baseline.txt
 $CC -O1 -w $I -o "$OUT/ui_test" tests/ui_test.c -lm
-run "UI" "$OUT/ui_test"
+run "UI (FM-1 Xenosynth: power-on tracks, HOME graph, SELECT pages, PRESETS by engine, SCL / EDIT, OCT)" "$OUT/ui_test"
+$CC -O1 -w -DFELUCCA_XENOSYNTH=0 $I -o "$OUT/ui_test_felucca" tests/ui_test.c -lm
+run "UI with FELUCCA_XENOSYNTH=0: Felucca's behaviour, all of its checks" "$OUT/ui_test_felucca"
 $CC -O1 -w -DFELUCCA_ADPCM=1 $I -o "$OUT/ui_test_adpcm" tests/ui_test.c -lm
 run "UI with ADPCM (XEN then engine 15)" "$OUT/ui_test_adpcm"
+# The UI renders (tests/ui_render.c): every screen in every palette, the XEN HOME graph's included, the layout lint
+mkdir -p "$OUT/ui_new/ppm"
+$CC -O1 -w "-DFELUCCA_VERSION=\"XEN\"" $I -Itests -o "$OUT/ui_render" tests/ui_render.c -lm
+run "UI renders: layout lint over every screen and palette (the XEN graph: 12, 72 EDO, R 1.10 and 4.00, keys held)" \
+    "$OUT/ui_render" "$OUT/ui_new"
 [ $fail -eq 0 ] && echo "xen tests: all ok" || { echo "xen tests: FAILED"; exit 1; }

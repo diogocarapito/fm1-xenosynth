@@ -209,6 +209,13 @@ static const struct {
 #define NPATTERNS (sizeof PATTERNS / sizeof PATTERNS[0])
 
 /* the parts at power-on (engine, preset, PATTERNS[n - 1] in the sequencer, 0 = empty: all are): bass, pad, lead, drums */
-static const uint8_t TRK_DEF[NPART][3] = {{0, 4, 0}, {ENGI_FM6, 4, 0}, {3, 0, 0}, {ENGI_DRUM, 0, 0}}; /* ANALOG ACID,
+static const uint8_t TRK_DEF_FELUCCA[NPART][3] __attribute__((unused)) = {{0, 4, 0}, {ENGI_FM6, 4, 0}, {3, 0, 0}, {ENGI_DRUM, 0, 0}}; /* ANALOG ACID,
                                                                        * FM6 PAD (was DIGITAL PAD), LOFI PULSE LD, DRUM KIT */
+#if FELUCCA_XENOSYNTH
+/* FM-1 Xenosynth: three XEN tracks, one tuning each to compare (eng_xen.c XEN_PRESETS: HARMONIC 12, 19 BELL, GLASS 7),
+ * and DRUM for rhythm. Felucca's table stays for the host renders that are made with its power-on pad */
+static const uint8_t TRK_DEF[NPART][3] = {{ENGI_XEN, 0, 0}, {ENGI_XEN, 4, 0}, {ENGI_XEN, 6, 0}, {ENGI_DRUM, 0, 0}};
+#else
+#define TRK_DEF TRK_DEF_FELUCCA
+#endif
 static uint32_t trk_def_engine(uint32_t i) { return TRK_DEF[i % NPART][0]; }

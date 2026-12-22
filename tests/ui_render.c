@@ -803,7 +803,8 @@ enum { S_HOME, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESET
        S_DETAIL, S_DETAIL_PLAYING, S_DETAIL_REST, S_DETAIL_DRUM, S_ROLL_MARKS, S_DRUM_MARKS, S_HELP_DETAIL,
        S_DETAIL_COND, S_DETAIL_FILL, S_AUTO_COND, S_GLO_FILL, S_SEQ_EUCLID, S_SEQ_EUCLID_DRUM, S_SEQ_EUCLID_64,
        S_MENU_SELECT, S_PROJECT_ERASE, S_CONFIRM_ERASE_PROJ, S_TOOLS_CLEAN, S_CONFIRM_CLEAN,
-       S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC, S_COUNT };
+       S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC,
+       S_XEN_HOME, S_XEN_72, S_XEN_R110, S_XEN_R400, S_XEN_PAGE2, S_XEN_KEYS, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "auto_steps", "auto_add_chance", "automation", "drum",
     "drum_hand", "drum_cym", "mixer", "mixer_from_home", "mixer_pan", "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
@@ -834,7 +835,8 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "mes
     "detail_cond", "detail_fill", "auto_cond", "layer_glo_fill", "layer_seq_euclid", "layer_seq_euclid_drum",
     "layer_seq_euclid_64",
     "menu_select", "project_erase", "confirm_erase_project", "tools_clean", "confirm_clean",
-    "menu_midi_track", "menu_midi_channels_unused", "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "edit_phase_fold", "step_rec", "live_rec"};
+    "menu_midi_track", "menu_midi_channels_unused", "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "edit_phase_fold", "step_rec", "live_rec",
+    "xen_home", "xen_72", "xen_r110", "xen_r400", "xen_page2", "xen_keys"};
 
 /* the STEP page's piano roll (ui_graph.c graph_roll) on track 1, stopped unless said: an empty pattern; ACID in
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
@@ -1006,6 +1008,25 @@ static void set_ins_ui(int32_t ty, int32_t a, int32_t b, int32_t c, int32_t mix)
     TSEL->p[P_IMIX] = (int16_t)mix;
 }
 
+/* FM-1 Xenosynth's HOME graph (ui_xen_graph.c) on track 1: a XEN sound of EDO edo, R r and S sv (stored values), its
+ * curve computed to the end before the frame (as after a few UI frames). HARMONIC 12; 72-EDO (the densest ticks);
+ * R = S = 1.100 and 4.000 (the extreme ratios); page 2's cards; three keys held (C E G: the cursors) */
+static void xen_scene(int16_t edo, int16_t r, int16_t sv)
+{
+#if FELUCCA_XEN
+    set_engine_of(TSEL, ENGI_XEN);
+    apply_preset_to(TSEL, 0);
+    TSEL->p[P_E0] = edo;
+    TSEL->p[P_E1] = r;
+    TSEL->p[P_E2] = sv;
+    go_home();
+    (void)xen_graph_sig();
+    xen_diss_work(0);
+#else
+    (void)edo; (void)r; (void)sv;
+#endif
+}
+
 static void setup(int s)
 {
     memset(kb_chn, 0, sizeof kb_chn);               /* no key held (roll_playing holds one) */
@@ -1013,6 +1034,22 @@ static void setup(int s)
     memset(drum_mute, 0, sizeof drum_mute);          /* (1.4.1: no DRUM lane muted) */
     switch (s) {
     case S_HOME: song.octave = 2; song.rec = 1; usb.config = 1; break;
+    case S_XEN_HOME: xen_scene(12, 0, 0); break;
+    case S_XEN_72: xen_scene(72, 0, 0); break;
+    case S_XEN_R110: xen_scene(12, -61, -61); break;
+    case S_XEN_R400: xen_scene(13, 93, 93); break;
+    case S_XEN_PAGE2:
+        xen_scene(19, 0, 56);
+#if FELUCCA_XENOSYNTH
+        xen_home_pg = 1;
+#endif
+        break;
+    case S_XEN_KEYS:
+        xen_scene(12, 0, 0);
+        kb_chn[7] = kb_chn[11] = kb_chn[14] = 1;
+        kb_trk[7] = kb_trk[11] = kb_trk[14] = 0;
+        kb_chord[7][0] = 60; kb_chord[11][0] = 64; kb_chord[14][0] = 67;
+        break;
     case S_HOME_IDLE: song.playing = 0; song.batt_raw = 570; ui.hot_col = 1; ui.hot_t = 30; break;
     case S_MESSAGE: ui_say("LOADED ", "07 A VERY LONG PATTERN NAME"); break;
     case S_MESSAGE_KEY: ui_message("[SAVE] HOLD TO UNDO"); break;            /* a message with a keycap */
@@ -1922,6 +1959,8 @@ static void sweep_columns(void)
 #define FS_GAP 2u                                 /* px between frames, before the zoom */
 static void roll_turns(int32_t s)                 /* one UI frame with SELECT and KNOB 4 turned by s */
 {
+    if (sel_mode() != SEL_BPM)                    /* (FM-1 Xenosynth: SELECT steps the pages; the roll is the tempo's) */
+        menu_put(MI_SELECT, SEL_BPM);
     host_enc[panel.enc[EN_SELECT]] += s * panel.dir[EN_SELECT];
     host_enc[panel.enc[EN_K4]] += s * panel.dir[EN_K4];
     host_ticks += 16000u; fm1_ms += 16u;

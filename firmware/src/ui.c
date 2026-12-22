@@ -92,7 +92,10 @@ static uint32_t up_gen;                      /* bumped on every user bank change
  * ui_prefs2 (0 in every older setting = BPM; 1.5.5's PAGE keeps its bit; firmware before 1.5.6 reads MODW as BPM and
  * VEL as PAGE (its bit 4), before 1.5.5 both as BPM) */
 enum { SEL_BPM, SEL_PAGE, SEL_MODW, SEL_VEL, SEL_N };
-static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >> 5) & 2u); }
+/* FM-1 Xenosynth: SELECT steps the pages by default (the spec's controls): PAGE and BPM swap their stored values, so
+ * every older setting (0) reads PAGE and MENU > SELECT BPM still gives the tempo back (sel_store: the same swap) */
+#define sel_store(v) (FELUCCA_XENOSYNTH && (v) < 2u ? (v) ^ 1u : (v))
+static uint32_t sel_mode(void) { return sel_store(((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >> 5) & 2u)); }
 /* 1.3 (Discussions #112, #134): MENU > DISPLAY > HOME, what the HOME page shows under its four cards: 0 SCOPE (the
  * oscilloscope, as before), 1 TRACKS (the four tracks as rows: ui_graph.c draw_home_tracks), 2 LEVELS (1.5, #134: the
  * rows of TRACKS, and KNOB 1..4 the LEVEL of T1..T4 in place of the engine's four: home_param). A byte of its own no
@@ -226,6 +229,10 @@ static struct {
     volatile uint8_t mpc[NTRK];  /* MIDI Program Change per track, 0x80 | program, 0 none (midi_control.c mpc_io: here
                                   * for the same reason as ml.io; midi_pc_poll) */
 } ui;
+#if FELUCCA_XENOSYNTH
+static uint8_t xen_home_pg;                     /* ui_xen.c: FM-1 Xenosynth's HOME pages and PRESETS list */
+static int xen_home_on(void);
+#endif
 
 enum { CF_NONE, CF_CLEAR_SEQ, CF_CLEAR_TRK, CF_OVR_PROJ, CF_OVR_USER, CF_LOAD_PAT,
        CF_DEL_ROW, CF_CLEAR_SONG, CF_INIT_SOUND, CF_CLEAR_MOTION, CF_ERASE_USER, CF_ERASE_PROJ, CF_CLEAN_SOUND,
@@ -791,6 +798,9 @@ static void open_family(uint32_t fam)
 static void go_home(void)
 {
     ui.home = 1;
+#if FELUCCA_XENOSYNTH
+    xen_home_pg = 0;                             /* (HOME: XEN's page 1, with the graph) */
+#endif
     ui.plk_src = 0;                              /* (parameter locks: HOME's four) */
     ui.entry_open = 0;
     ui.hot_t = 0;
@@ -822,6 +832,12 @@ static void page_turn(int32_t dir)
 {
     uint32_t fam = ui.home ? (uint32_t)FAM_TRK : cur_page()->fam, i, m = 0, at = 0;
     uint8_t ring[NPAGES + 1u];                          /* the round: page indices, 0xFF HOME */
+#if FELUCCA_XENOSYNTH
+    if (xen_home_on()) {                                /* Xenosynth HOME: XEN's pages (eng_xen.c), round; one page: stays */
+        xen_home_pg = (uint8_t)((xen_home_pg + (dir > 0 ? 1u : XEN_HOME_NPAGES - 1u)) % XEN_HOME_NPAGES);
+        return;
+    }
+#endif
     if (fam == FAM_TRK)
         ring[m++] = 0xFFu;
     for (i = 0; i < NPAGES; i++)
@@ -1518,9 +1534,15 @@ static void select_engine(uint32_t e)
 
 /* the presets of every engine (in ENGINE_ORDER), then the used user presets, as one list (the PRESETS knob and the
  * PRESETS page browse it) */
+#if FELUCCA_XENOSYNTH
+#include "ui_xen.c"
+#endif
 static uint32_t preset_all_pos(uint32_t *total)          /* list index of the selected track's preset */
 {
     uint32_t n = 0, cur = 0, e, r;
+#if FELUCCA_XENOSYNTH
+    return xen_all_pos(total);                          /* (the track's engine only) */
+#endif
     for (r = 0; r < NENG_SHOWN; r++) {                  /* (engines.c ENGINE_ORDER) */
         const engine_t *en = ENGINES[e = eng_vis(r)];
         if (e == TSEL->eng_req)
@@ -1537,6 +1559,9 @@ static uint32_t preset_all_pos(uint32_t *total)          /* list index of the se
 static uint32_t preset_all_at(uint32_t n, uint32_t *k)
 {
     uint32_t e = 0, i, r;
+#if FELUCCA_XENOSYNTH
+    return xen_all_at(n, k);
+#endif
     for (r = 0; r < NENG_SHOWN && n >= preset_shown(eng_vis(r)); r++)
         n -= preset_shown(eng_vis(r));
     if (r == NENG_SHOWN) {
@@ -1741,6 +1766,10 @@ static track_t *home_trk(uint32_t k) { return home_levels() ? &trk[k & 3u] : TSE
 static const param_desc_t *home_param(uint32_t k, int16_t **vp)
 {
     uint32_t id = home_levels() ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
+#if FELUCCA_XENOSYNTH
+    if (xen_home_on())                           /* XEN: the HOME page SELECT is on (page 1 = its .knob) */
+        id = XEN_HOME_PAGES[xen_home_pg % XEN_HOME_NPAGES][k & 3u];
+#endif
     *vp = &home_trk(k)->p[id];
     return track_desc(home_trk(k), id);
 }

@@ -39,6 +39,14 @@
 #define FELUCCA_XEN 1            /* the XEN engine (eng_xen.c): additive sines in any EDO and period, the last engine
                                   * (14, or 15 with FELUCCA_ADPCM: keep that choice, user presets store the number) */
 #endif
+#ifndef FELUCCA_XENOSYNTH
+#define FELUCCA_XENOSYNTH FELUCCA_XEN   /* FM-1 Xenosynth's screen and controls (docs/xenosynth/SPEC.md): XEN's dissonance
+                                  * graph on HOME, SELECT steps the pages, PRESETS lists the track's engine only, tracks
+                                  * 1..3 XEN and 4 DRUM at power-on, SCL and EDIT reserved. 0: Felucca's behaviour */
+#endif
+#if FELUCCA_XENOSYNTH && !FELUCCA_XEN
+#error "FELUCCA_XENOSYNTH needs FELUCCA_XEN (the Xenosynth is the XEN engine's instrument)"
+#endif
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + FELUCCA_XEN)   /* SLICE (13), then ADPCM (14), then XEN: the
                                                                        * other engines keep their numbers */
 #define ENGI_ADPCM 14u

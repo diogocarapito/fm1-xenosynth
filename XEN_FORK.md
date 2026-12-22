@@ -12,7 +12,10 @@ Everything else is upstream Felucca, kept up to date by rebasing (below).
 |---|---|
 | `firmware/src/eng_xen.c` | the XEN engine |
 | `firmware/src/xen_tables.h` | its tables (made by `tools/gen_xen_tables.py`) |
+| `firmware/src/xen_diss.c`, `ui_xen_graph.c` | the dissonance curve and HOME's graph of it |
+| `firmware/src/ui_xen.c` | the FM-1 Xenosynth's controls (`FELUCCA_XENOSYNTH` in `core.h`): HOME pages, PRESETS by engine |
 | `tests/xen_test.c` | its tests: every partial's pitch, keys, DICE, the ratio display, preset renders |
+| `web/emu/xen_screens.mjs` | the emulator on the XEN graph; writes `docs/xenosynth/screens/` |
 | `tools/xen/` | this fork's scripts (below) |
 | `.github/workflows/xen.yml` | GitHub: tests, the virtual FM-1, the firmware, the site |
 | `docs/XEN.md` | the engine's manual |
@@ -21,7 +24,9 @@ Everything else is upstream Felucca, kept up to date by rebasing (below).
 ## 1. The virtual FM-1
 
 **Online:** `https://<you>.github.io/fm1-xenosynth/` once the fork is set up (step 3): the firmware in WebAssembly, in any
-current browser. Turn **PRESETS** back from the first sound: XEN is the last engine.
+current browser. It powers on as the FM-1 Xenosynth: tracks 1–3 on XEN with the dissonance graph on HOME, track 4
+DRUM (the controls: the README's "FM-1 Xenosynth demo"). A returning visitor's browser may restore the last session
+(the autosave) over that: MENU > SYSTEM > CLEAR ALL, or clearing the site's data, gives the power-on tracks back.
 
 **On this Mac:**
 
@@ -43,7 +48,10 @@ The page keeps its "flash" (presets, projects) in the browser.
 ## 2. Tests
 
 ```sh
-tools/xen/test.sh                # XEN, every engine's renders, the UI (about 1 minute)
+tools/xen/test.sh                # XEN, every engine's renders, the UI at FELUCCA_XENOSYNTH 1 and 0, the UI renders' lint
+                                 # (about 2 minutes)
+node web/emu/xen_screens.mjs build/emu/felucca.wasm   # after emu.sh --build: the emulator boots onto the XEN graph;
+                                 # rewrites docs/xenosynth/screens/*.png
 ```
 
 ## 3. GitHub (once)
