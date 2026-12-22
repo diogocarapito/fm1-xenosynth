@@ -240,6 +240,25 @@ int main(void)
             printf("]]");
         }
     }
+#if FELUCCA_XEN
+    printf("],\n\"XENFMT\":[");                        /* FM-1 Xenosynth: XEN's EDIT values as the device shows them */
+    {                                                   /* (params.c: ratios, HARM, tilt), [index, value, text, unit] */
+        const param_desc_t *d = ENGINES[ENGI_XEN]->edit;
+        for (k = 0, e = 0; k < 8u; k++) {
+            int32_t x;
+            for (x = d[k].min; x <= d[k].max; x++) {
+                char val[12];
+                const char *unit;
+                param_format(&d[k], x, val, &unit);
+                printf("%s[%u,%d,", e++ ? "," : "", (unsigned)k, x);
+                js_str(val);
+                putchar(',');
+                js_str(unit);
+                putchar(']');
+            }
+        }
+    }
+#endif
     printf("]}\n");
     return 0;
 }

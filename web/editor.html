@@ -780,9 +780,33 @@ function parseNotes(s) {
   return out.includes(null) ? null : out;
 }
 
+/* FM-1 Xenosynth: XEN's parameters the device shows its own way (params.c, FELUCCA_XEN). DESC sends their unit as ""
+   (params.c tells them apart by the unit's address), so they are known by label, format and range: OCT and OVTN
+   (-61..93) as the ratio, OVTN 0 as HARM; TILT (0..80) as p = 0.05 x the value; DICE (-1..1) NUDGE - ROLL */
+function xenKind(d) {
+  if (d.fmt !== F.INT) return null;
+  if ((d.label === "OCT" || d.label === "OVTN") && d.min === -61 && d.max === 93) return d.label;
+  if (d.label === "TILT" && d.min === 0 && d.max === 80) return "TILT";
+  if (d.label === "DICE" && d.min === -1 && d.max === 1) return "DICE";
+  return null;
+}
+/* a stored ratio value as the ratio x 1000 (tools/gen_xen_tables.py XEN_RATIO_MILLI): 5 cents a step from -48 to 60,
+   0.05 a step beyond */
+const xenRatioMilli = (v) => (v > 60 ? 2400 + 50 * (v - 61) : v < -48 ? 1700 + 50 * (v + 49)
+  : Math.round(1000 * Math.pow(2, (1200 + 5 * v) / 1200)));
+function fmtXen(k, v) {
+  const fix = (x, n) => String(Math.trunc(x / 10 ** n)) + "." + String(x % 10 ** n).padStart(n, "0");   /* params.c fmt_fix (x >= 0) */
+  if (k === "DICE") return [["NUDGE", "-", "ROLL"][Math.max(-1, Math.min(1, v)) + 1], ""];
+  if (k === "TILT") return [fix(v * 5, 2), ""];
+  if (k === "OVTN" && v === 0) return ["HARM", ""];
+  return [fix(xenRatioMilli(Math.max(-61, Math.min(93, v))), 3), ""];
+}
+
 /* close to the device's param_format (params.c), tables from tools/gen_tables.py */
 function fmtValue(d, v) {
   const sign = (x) => (x > 0 ? "+" + x : String(x));
+  const xk = xenKind(d);
+  if (xk) return fmtXen(xk, v);
   switch (d.fmt) {
     case F.PCT: return [String(d.max === 100 ? v : Math.trunc((v * 100 + 63) / 127)), "%"];   /* 0..100 (SWG): the value */
     case F.BIPCT: return [sign(Math.trunc(v * 100 / (v > 0 ? 63 : 64))), "%"];   /* (1.5.5: +100 at the top, as the device) */
@@ -1687,7 +1711,7 @@ function makeMockDevice(opt = {}) {
     E("MIDI", ["USB", "TRS"], 0), E("SYNC", NDASH, 0), E("ROUT", ["CH1-4", "SEL", "CH5-8", "CH9-12", "CH13-16", "TRACK"], 0), D("CPU", F.INT, 0, 0, 0),
     D("SLOT", F.INT, 1, 4, 1), E("NAME", NDASH, 0), E("LOAD", NGO, 0), E("SAVE", NGO, 0),
     E("ENG", ["ANALOG", "-", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL",
-      "GRAIN", "PHYS", "DRUM", "NOISE", "FM6", "SLICE"], 0), E("SET", NGO, 0),
+      "GRAIN", "PHYS", "DRUM", "NOISE", "FM6", "SLICE", "XEN"], 0), E("SET", NGO, 0),   /* (XEN 14: FM-1 Xenosynth) */
     E("CLRSQ", NGO, 0), E("INIT", NGO, 0),
     E("TYPE", ["ROOM", "SPRING", "HALL"], 2),       /* G_RTYPE (id 24, was G_DRCH): the reverb's model (HALL: 1.2) */
     D("-", F.INT, 0, 0, 0), D("-", F.INT, 0, 0, 0),   /* G_DRLVL, G_DRREV: inert since 1.0 */
@@ -1774,8 +1798,18 @@ function makeMockDevice(opt = {}) {
         E("DIV", ["4", "8", "16", "32", "AUTO", "MAN"], 2), D("START", F.INT, 0, 31, 0), D("PTCH", F.SEMI, -24, 24, 0),
         E("MODE", ["ONE", "GATE", "LOOP"], 0), E("REV", ["OFF", "ON"], 0), D("DCAY", F.TIME, 0, 127, 127), D("TONE", F.INT, 0, 127, 127)],
       presets: [P("CHOP", [0, 2, 0, 0, 0, 0, 127, 127], [0, 127, 127, 30], 0, 9), P("STUTTER", [0, 1, 0, 0, 1, 0, 90, 110], [0, 127, 127, 12], 0, 10)] },
+    /* 14: XEN (FM-1 Xenosynth, eng_xen.c): 16 sine partials in DIV equal steps of the period OCT, partial n at
+       n^log2(OVTN); OCT and OVTN are stored -61..93 (0 = 2.000) and TILT 0..80, shown as fmtValue's xenKind says */
+    { name: "XEN", titles: ["TUNE", "SPEC"], edit: [D("DIV", F.INT, 1, 72, 12, null, "EDO"), D("OCT", F.INT, -61, 93, 0),
+        D("OVTN", F.INT, -61, 93, 0), D("DECAY", F.PCT, 0, 127, 20), D("TILT", F.INT, 0, 80, 20), NONE, D("LOCK", F.ONOFF, 0, 1, 0),
+        D("DICE", F.INT, -1, 1, 0)],
+      presets: [P("HARMONIC 12", [12, 0, 0, 20, 20, 0, 0, 0], [2, 80, 70, 50]), P("STRETCH 12", [12, 0, 8, 20, 20, 0, 0, 0], [2, 85, 50, 60]),
+        P("10 OF 2.10", [10, 17, 17, 25, 20, 0, 0, 0], [2, 85, 50, 60]), P("BOHLEN PIERCE", [13, 73, 73, 15, 16, 0, 0, 0], [10, 90, 80, 70]),
+        P("19 BELL", [19, 0, 56, 50, 12, 0, 0, 0], [0, 95, 0, 90]), P("SLENDRO 5", [5, 0, 61, 57, 11, 0, 0, 0], [0, 90, 0, 85]),
+        P("GLASS 7", [7, -9, -9, 10, 7, 0, 0, 0], [60, 100, 100, 80]), P("ORGAN 31", [31, 0, 0, 0, 28, 0, 0, 0], [0, 127, 127, 30])] },
   ];
   const FM6_E = ENG.findIndex((e) => e.name === "FM6"), FM6_OWN = FM6.FACTORY_PK.length, DRUM_E = ENG.findIndex((e) => e.name === "DRUM");
+  const XEN_E = ENG.findIndex((e) => e.name === "XEN");
   /* factory PATTERNS[] (engines.c; the device loads them from SAVE > PHRASES, presets only suggest one): absolute
      notes, 0 rest; flags 1 accent, 2 slide, 4 tie (holds the previous note) */
   const T_ = 4;
@@ -1922,8 +1956,9 @@ function makeMockDevice(opt = {}) {
     st.bank[slot] = snapshot(name);
     clearSteps(); st.p[29] = 16;
   });
-  /* the power-on sounds (engines.c TRK_DEF): ACID, PAD, PULSE LD, DRUM KIT */
-  [[1, FM6_E, 4], [2, 3, 0], [3, 10, 0], [0, 0, 4]].forEach(([i, e, p]) => { st.sel = i; setEngine(e); applyPreset(p); });
+  /* the power-on sounds (engines.c TRK_DEF, FM-1 Xenosynth: FELUCCA_XENOSYNTH): XEN HARMONIC 12, 19 BELL, GLASS 7,
+     DRUM KIT (Felucca's: ANALOG ACID, FM6 PAD, LOFI PULSE LD, DRUM KIT) */
+  [[1, XEN_E, 4], [2, XEN_E, 6], [3, DRUM_E, 0], [0, XEN_E, 0]].forEach(([i, e, p]) => { st.sel = i; setEngine(e); applyPreset(p); });
   /* the device powers on with its sequencers empty; the mock starts as a little demo to look at: track 1 with
      the ACID pattern, track 4 with BEAT (as SAVE > PHRASES would load them), pads left, lead right */
   st.sel = 3; loadPattern(11);
@@ -2428,7 +2463,7 @@ function enumShown(d) {
    the engine numbers. engineOrder(names): the indices of names in that order, "-" (a reserved number) left out; a name
    the list does not know (another firmware) follows in index order */
 const ENGINE_ORDER = ["ANALOG", "FM6", "DIGITAL", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL", "GRAIN", "PHYS", "NOISE",
-  "SLICE", "DRUM"];
+  "SLICE", "DRUM", "XEN"];   /* (XEN: FM-1 Xenosynth, after DRUM) */
 function engineOrder(names) {
   const rank = (n) => { const k = ENGINE_ORDER.indexOf(n); return k < 0 ? ENGINE_ORDER.length : k; };
   return (names || []).map((n, i) => i).filter((i) => names[i] !== "-")

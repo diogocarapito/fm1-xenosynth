@@ -165,10 +165,18 @@ user presets store the engine number, so keep that choice fixed. The layout
 changed in Milestone 1: clear the emulator's saved data once if it holds XEN
 sounds saved before.
 
+## Web editor
+
+The web editor (`web/editor.html`) knows XEN as engine 14, listed after DRUM. It shows R and S as ratios
+(2.000, S 2.000 as HARM), DIV in EDO, DECAY in %, TILT as p (1.00) and DICE as NUDGE / - / ROLL, as the
+device does. Over the protocol these parameters arrive as plain numbers with no unit, so the editor
+recognises them by label and range (`xenKind`). Its mock device (`?mock=1`) powers on like the
+Xenosynth: XEN HARMONIC 12, 19 BELL and GLASS 7 on tracks 1 to 3, and DRUM on track 4. `web/test_web.mjs`
+checks every XEN value it shows against the firmware's `param_format` (`tests/descdump.c` XENFMT).
+
 ## Still to do
 
 - Milestone 5: page 2 designed (tilt, DICE, LOCK, decay shapes); SCL and EDIT
   as the advanced sound-design menus.
 - On the hardware: `XEN_VCOST` (280) is scaled from host instruction counts
   against the other engines. Measure 8 voices × 16 partials on the FM-1.
-- The web editor (web/) has its own engine list and does not show XEN yet.
