@@ -26,7 +26,8 @@ The product name is **FM-1 Xenosynth**; the engine's short on-screen name stays 
 4. On the FM-1: CPU measurement, voice cap (at least 4, target 8). Needs the user and the hardware.
 5. Page 2: spectral tilt, DICE, LOCK, decay shapes.
 
-Still open (ask the user, don't assume further): whether "Sel" in the original brief meant the SCL button.
+Decided (2026-12-22): "Sel" in the original brief meant the SCL button; SCL and EDIT are both disabled.
+The first goal is a browser demo: milestones 1–3, playable in the virtual FM-1 (GitHub Pages).
 
 ## Commands
 
@@ -34,13 +35,13 @@ Still open (ask the user, don't assume further): whether "Sel" in the original b
 tools/xen/test.sh        # quick host tests: XEN, every engine's renders (tests/golden.txt), UI ± ADPCM (~1 min)
 tools/xen/emu.sh         # virtual FM-1 on http://localhost:8790/ (rebuilds when sources changed; needs emcc)
 tools/xen/emu.sh --build # rebuild only
-python3 tools/xen/gen.py # build/gen (tables, fonts) without JieLi's toolchain
+.venv/bin/python tools/xen/gen.py # build/gen (tables, fonts) without JieLi's toolchain
 tools/xen/firmware.sh    # firmware package build/felucca-X.Y.Z-xen.fwsc (Docker Desktop on macOS)
 python3 tools/gen_xen_tables.py   # after changing XEN's ratio mapping or tables
 sh tests/run_tests.sh    # Felucca's full suite: only after a firmware build (./build.sh)
 ```
 
-Setup on macOS: `pip3 install Pillow fonttools numpy`, `brew install emscripten gh`.
+Setup on macOS: `/opt/homebrew/bin/python3.12 -m venv .venv && .venv/bin/pip install Pillow fonttools numpy`, `brew install emscripten gh libraqm` (the system python3 is 3.9, too old; the scripts use `.venv` when present).
 Single tests: see `tools/xen/test.sh` for the exact `cc` lines (include paths: build/gen, firmware/src,
 firmware/hal, firmware/bsp/chip, firmware/bsp/boards/fm1).
 

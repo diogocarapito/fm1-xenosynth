@@ -1,14 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
 # One-time: make your GitHub fork of hugelton/Felucca, point this folder at it and push the XEN work.
-#   tools/xen/fork_setup.sh [REPO_NAME]      (default fm1-xen)
+#   tools/xen/fork_setup.sh [REPO_NAME]      (default fm1-xenosynth)
 # Afterwards: origin = your fork, upstream = hugelton/Felucca. GitHub Actions and Pages are switched on, so the
 # push runs .github/workflows/xen.yml: the tests, the virtual FM-1 and the firmware package, published on
 # https://<you>.github.io/<REPO_NAME>/
 # Needs the GitHub CLI, signed in: brew install gh && gh auth login
 set -e
 cd "$(dirname "$0")/../.."
-NAME="${1:-fm1-xen}"
+NAME="${1:-fm1-xenosynth}"
 UPSTREAM=hugelton/Felucca
 
 command -v gh >/dev/null 2>&1 || { echo "fork: brew install gh, then gh auth login"; exit 1; }
@@ -47,7 +47,7 @@ gh api -X PUT "repos/$OWNER/$NAME/actions/permissions" -F enabled=true -f allowe
 gh api -X POST "repos/$OWNER/$NAME/pages" -f build_type=workflow >/dev/null 2>&1 ||
     gh api -X PUT "repos/$OWNER/$NAME/pages" -f build_type=workflow >/dev/null
 gh repo edit "$OWNER/$NAME" --homepage "https://$OWNER.github.io/$NAME/" \
-    --description "Felucca for the M-VAVE FM-1 with XEN, an additive xenharmonic engine" >/dev/null
+    --description "FM-1 Xenosynth: Felucca for the M-VAVE FM-1 with XEN, an additive xenharmonic engine with a dissonance graph" >/dev/null
 gh workflow run xen.yml -R "$OWNER/$NAME" --ref main 2>/dev/null || true
 
 echo "fork: https://github.com/$OWNER/$NAME"

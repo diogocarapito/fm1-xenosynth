@@ -6,7 +6,7 @@ Dec 22, 2026 · Diogo · exported from the live doc: https://claude.ai/artifact/
 
 FM-1 Xenosynth turns the FM-1 into an instrument for exploring tunings: every voice is a sum of 16 sine partials whose spacing you set, and the screen shows the **dissonance curve** of that timbre with the scale’s steps marked on it, so you can see which intervals of your tuning will sound smooth before you play them.
 
-It runs inside the existing Felucca fork (fm1-xen). Its sound engine keeps the short on-screen name XEN and replaces that engine’s current parameter set; Felucca’s envelope, FX, LFO, ARP, SEQ and global modes stay as they are.
+It runs inside the existing Felucca fork (fm1-xenosynth). Its sound engine keeps the short on-screen name XEN and replaces that engine’s current parameter set; Felucca’s envelope, FX, LFO, ARP, SEQ and global modes stay as they are.
 
 ### Goals
 
@@ -324,9 +324,9 @@ Each milestone ends in something you can play in the virtual FM-1; only the four
 | Engines | XEN-only for synth tracks |
 | Largest EDO | 72 |
 
-### Still open
+### Settled after review
 
-- **SCL button.** This spec disables SCL along with EDIT, reading “Sel” in the original brief as SCL. Confirm, or name the button you meant.
+- **SCL button.** Confirmed (Dec 22, 2026): “Sel” in the original brief meant SCL; SCL and EDIT are both disabled.
 
 ## Sources
 

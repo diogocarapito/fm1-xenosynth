@@ -8,7 +8,8 @@
 # Emscripten (macOS: brew install emscripten; pip3 install Pillow fonttools).
 set -e
 cd "$(dirname "$0")/../.."
-PY="${PYTHON:-python3}"
+# A project .venv (Python 3.10+ with Pillow, fontTools, numpy) wins over the system python3.
+[ -x .venv/bin/python ] && PY="${PYTHON:-.venv/bin/python}" || PY="${PYTHON:-python3}"
 PORT="${PORT:-8790}"
 WASM=build/emu/felucca.wasm
 

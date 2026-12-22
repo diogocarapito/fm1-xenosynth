@@ -20,7 +20,7 @@ Everything else is upstream Felucca, kept up to date by rebasing (below).
 
 ## 1. The virtual FM-1
 
-**Online:** `https://<you>.github.io/fm1-xen/` once the fork is set up (step 3): the firmware in WebAssembly, in any
+**Online:** `https://<you>.github.io/fm1-xenosynth/` once the fork is set up (step 3): the firmware in WebAssembly, in any
 current browser. Turn **PRESETS** back from the first sound: XEN is the last engine.
 
 **On this Mac:**
@@ -50,7 +50,7 @@ tools/xen/test.sh                # XEN, every engine's renders, the UI (about 1 
 
 ```sh
 brew install gh && gh auth login
-tools/xen/fork_setup.sh          # fork hugelton/Felucca as <you>/fm1-xen, push, switch on Actions and Pages
+tools/xen/fork_setup.sh          # fork hugelton/Felucca as <you>/fm1-xenosynth, push, switch on Actions and Pages
 ```
 
 `origin` becomes your fork and `upstream` Felucca. If your fork's **Actions** tab asks you to enable workflows (GitHub

@@ -6,7 +6,8 @@
 #   tools/xen/test.sh
 set -e
 cd "$(dirname "$0")/../.."
-PY="${PYTHON:-python3}"
+# A project .venv (Python 3.10+ with Pillow, fontTools, numpy) wins over the system python3.
+[ -x .venv/bin/python ] && PY="${PYTHON:-.venv/bin/python}" || PY="${PYTHON:-python3}"
 CC="${CC:-cc}"
 OUT=build/host-xen
 [ -f firmware/engines/src/felucca_engine.h ] || git submodule update --init
