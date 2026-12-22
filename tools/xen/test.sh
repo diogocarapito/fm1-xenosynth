@@ -18,7 +18,7 @@ fail=0
 run() { what=$1; shift; if "$@" > "$OUT/last.log" 2>&1; then echo "ok    $what"; else echo "FAIL  $what"; tail -20 "$OUT/last.log"; fail=1; fi; }
 
 $CC -O2 -w $I -o "$OUT/xen_test" tests/xen_test.c -lm
-run "XEN: pitch of every partial, keys, DICE, ratio text, preset renders (build/xen_demo)" "$OUT/xen_test" build/xen_demo
+run "XEN: ratio mapping, ranges, presets, partial pitches, levels, decay, keys, DICE, text, renders (build/xen_demo)" "$OUT/xen_test" build/xen_demo
 $CC -O2 -w $I -o "$OUT/regress" tests/regress.c -lm
 run "every engine's renders = tests/golden.txt" "$OUT/regress" tests/golden.txt tests/cpu_baseline.txt
 $CC -O1 -w $I -o "$OUT/ui_test" tests/ui_test.c -lm

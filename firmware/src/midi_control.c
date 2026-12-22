@@ -229,7 +229,7 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x00,                                             /* ADPCM - (no filter) */
 #endif
 #if FELUCCA_XEN
-    0x40,                                             /* XEN DECAY (brightness) */
+    0x40,                                             /* XEN DECAY (the overtone decay: brightness over time) */
 #endif
 };
 /* a CC sets parameter id of track t as a knob would: 0..127 over its range */

@@ -436,8 +436,13 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
             str_cpy(val, d->names[(uint32_t)(clamp(v, d->min, d->max) - d->min) * k / (uint32_t)(d->max - d->min + 1)], 7);
         } else {
 #if FELUCCA_XEN
-            if (d->unit == XEN_UNIT_RATIO)            /* XEN's OCT and OVTN: the ratio, 2.000 an octave */
+            if (d->unit == XEN_UNIT_OVTN && v == 0) { /* XEN's S at 2.000: the harmonic series, a name */
+                str_cpy(val, "HARM", 7);
+                fmt_named = 1;
+            } else if (d->unit == XEN_UNIT_RATIO || d->unit == XEN_UNIT_OVTN)   /* R and S: the ratio, 2.000 */
                 fmt_fix(val, xen_ratio_milli(v), 3);
+            else if (d->unit == XEN_UNIT_TILT)        /* XEN's spectral tilt p = 0.05 x the value */
+                fmt_fix(val, v * 5, 2);
             else
 #endif
             fmt_int(val, v);

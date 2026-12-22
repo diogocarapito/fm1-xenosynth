@@ -1,10 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* XEN engine (firmware/src/eng_xen.c) on the host, through the real voice / mix path (hostsim.c):
- *   pitch   every partial of notes across EDOs, periods, OVTN and LOCK, from its phase over a block, against
- *           C4 x OCT ^ (steps / EDO) x n ^ log2(OVTN), within 0.5 cent
+/* XEN engine (firmware/src/eng_xen.c) on the host, through the real voice / mix path (hostsim.c), against
+ * docs/xenosynth/SPEC.md:
+ *   mapping every stored ratio value -61..93 against the spec's formula (5 cents a step 1.741..2.378, 0.05 beyond)
+ *   ranges  page 1 and 2 values, defaults, the HOME knobs, the factory presets' values (the spec's table)
+ *   pitch   every partial of notes across EDOs (1..72), periods and S (1.100..4.000) and LOCK, from its phase over a
+ *           block, against C4 x R ^ (steps / EDO) x n ^ log2(S), within 0.5 cent
+ *   levels  xen_partials' starting levels against n ^ -p (within 0.1 dB), summing to 1, and the voices' own levels
+ *   decay   each partial's level over time against e ^ (-(n - 1) k t), within 0.1 dB
  *   keys    one key one step, OCT UP / DOWN one period
  *   dice    RANDOM and MUTATE change the values within their ranges and spring back to 0
- *   ratio   the OCT / OVTN display (2.000, 3.000)
+ *   text    the value display (2.000, HARM, 3.000, 12 EDO, 16 %)
  *   renders every factory preset: a run over one period, two chords; WAVs in the folder given
  *   build/host/xen_test [WAV_DIR] */
 #define main hostsim_main
@@ -52,18 +57,90 @@ static void dry(track_t *t)
         t->p[P_DIST + i] = 0;
 }
 
-static double expect_hz(int edo, int oct_v, int steps)
+/* the ratio stored value v stands for, as the spec defines it (tools/gen_xen_tables.py ratio) */
+static double spec_ratio(int v)
 {
-    return 261.6255653 * pow(xen_ratio_milli(oct_v) / 1000.0, (double)steps / edo);
+    if (v > 60)
+        return 2.40 + 0.05 * (v - 61);
+    if (v < -48)
+        return 1.70 + 0.05 * (v + 49);
+    return pow(2.0, (1200 + 5 * v) / 1200.0);
 }
 
-/* notes across EDOs and periods, partials 1..PARTS across OVTN values (and LOCK), within 0.5 cent */
+static double expect_hz(int edo, int oct_v, int steps)
+{
+    return 261.6255653 * pow(spec_ratio(oct_v), (double)steps / edo);
+}
+
+/* every stored value: cents within 1/32 cent of the formula, the shown ratio its rounding, rising; the anchors */
+static void test_mapping(void)
+{
+    int v, prev = 0;
+    double worst = 0;
+    for (v = XEN_RATIO_MIN; v <= XEN_RATIO_MAX; v++) {
+        double r = spec_ratio(v), c = xen_ratio_c16(v) / 16.0, e = 1200 * log2(r);
+        if (fabs(c - e) > fabs(worst))
+            worst = c - e;
+        CHECK(fabs(c - e) <= 1.0 / 32 + 1e-9, "mapping: %d is %.4f ct, the spec %.4f", v, c, e);
+        CHECK(xen_ratio_milli(v) == (int32_t)lround(r * 1000), "mapping: %d shows %d, the spec %.4f", v,
+              (int)xen_ratio_milli(v), r);
+        CHECK(v == XEN_RATIO_MIN || xen_ratio_c16(v) > prev, "mapping: %d does not rise", v);
+        if (v >= -48 && v <= 60)
+            CHECK(xen_ratio_c16(v) == (1200 + 5 * v) * 16, "mapping: %d is not 1200 + 5 x %d cents", v, v);
+        prev = xen_ratio_c16(v);
+    }
+    CHECK(XEN_RATIO_MAX - XEN_RATIO_MIN + 1 == 155, "mapping: %d values, the spec 155", XEN_RATIO_MAX - XEN_RATIO_MIN + 1);
+    CHECK(xen_ratio_milli(-61) == 1100 && xen_ratio_milli(-49) == 1700 && xen_ratio_milli(-48) == 1741 &&
+          xen_ratio_milli(0) == 2000 && xen_ratio_milli(60) == 2378 && xen_ratio_milli(61) == 2400 &&
+          xen_ratio_milli(73) == 3000 && xen_ratio_milli(93) == 4000, "mapping: an anchor (1.100 1.700 1.741 2.000 "
+          "2.378 2.400 3.000 4.000) is off");
+    CHECK(xen_ratio_c16(-64) == xen_ratio_c16(-61) && xen_ratio_c16(127) == xen_ratio_c16(93),
+          "mapping: values outside -61..93 clamp");
+    printf("xen_test: mapping: 155 values, cents within %+.4f ct of the spec, the shown ratios exact\n", worst);
+}
+
+/* the parameters' ranges and defaults, the HOME knobs, the factory presets (the spec's table) */
+static void test_ranges(void)
+{
+    static const struct { const char *name; int16_t e[5]; } P[] = {
+        {"HARMONIC 12", {12, 0, 0, 20, 20}}, {"STRETCH 12", {12, 0, 8, 20, 20}}, {"10 OF 2.10", {10, 17, 17, 25, 20}},
+        {"BOHLEN PIERCE", {13, 73, 73, 15, 16}}, {"19 BELL", {19, 0, 56, 50, 12}}, {"SLENDRO 5", {5, 0, 61, 57, 11}},
+        {"GLASS 7", {7, -9, -9, 10, 7}}, {"ORGAN 31", {31, 0, 0, 0, 28}},
+    };
+    static const int16_t LO[5] = {1, -61, -61, 0, 0}, HI[5] = {72, 93, 93, 127, 80}, DEF[5] = {12, 0, 0, 20, 20};
+    uint32_t i, k;
+    for (k = 0; k < 8u; k++) {
+        const param_desc_t *d = &ENG_XEN.edit[k];
+        CHECK(d->min >= -64 && d->max <= 127 && d->def >= d->min && d->def <= d->max, "ranges: %s %d..%d (%d) leaves "
+              "-64..127", d->label, d->min, d->max, d->def);
+        if (k < 5u)
+            CHECK(d->min == LO[k] && d->max == HI[k] && d->def == DEF[k], "ranges: %s %d..%d default %d, the spec "
+                  "%d..%d default %d", d->label, d->min, d->max, d->def, LO[k], HI[k], DEF[k]);
+    }
+    CHECK(ENG_XEN.edit[5].min == 0 && ENG_XEN.edit[5].max == 0, "ranges: E5 (was PARTS) is unused");
+    CHECK(ENG_XEN.knob[0] == P_E1 && ENG_XEN.knob[1] == P_E0 && ENG_XEN.knob[2] == P_E2 && ENG_XEN.knob[3] == P_E3,
+          "ranges: HOME knobs 1..4 are not R, EDO, S, k");
+    CHECK(ENG_XEN.npresets == NELEM(P), "ranges: %u presets, the spec 8", (unsigned)ENG_XEN.npresets);
+    for (i = 0; i < NELEM(P) && i < ENG_XEN.npresets; i++) {
+        const preset_t *pr = &ENG_XEN.presets[i];
+        CHECK(!strcmp(pr->name, P[i].name), "presets: %u is %s, the spec %s", i + 1u, pr->name, P[i].name);
+        for (k = 0; k < 5u; k++)
+            CHECK(pr->e[k] == P[i].e[k], "presets: %s E%u is %d, the spec %d", pr->name, k, pr->e[k], P[i].e[k]);
+        for (k = 0; k < 8u; k++)
+            CHECK(pr->e[k] >= ENG_XEN.edit[k].min && pr->e[k] <= ENG_XEN.edit[k].max, "presets: %s E%u %d out of range",
+                  pr->name, k, pr->e[k]);
+    }
+    printf("xen_test: ranges: page 1 and 2, the HOME knobs and the 8 presets as the spec\n");
+}
+
+/* notes across EDOs and periods, all 16 partials across S values (and LOCK), within 0.5 cent */
 static void test_pitch(void)
 {
     static const struct { int edo, oct, ovtn, lock, step; } C[] = {
-        {12, 0, 0, 0, 0}, {12, 0, 0, 0, 7}, {12, 0, 10, 0, -12}, {19, 0, 52, 0, 11}, {31, 0, -20, 0, 18},
-        {10, 41, 0, 1, 6}, {13, 80, 0, 1, 13}, {13, 80, 0, 1, -4}, {5, 0, 55, 0, 3}, {7, -10, 0, 1, 9},
-        {53, 0, 0, 0, 31}, {72, 0, 127, 0, 42}, {22, 20, -64, 0, 22}, {17, -50, 90, 0, 5}, {1, 127, 0, 1, 1},
+        {12, 0, 0, 0, 0}, {12, 0, 0, 0, 7}, {12, 0, 8, 0, -12}, {19, 0, 56, 0, 11}, {31, 0, -20, 0, 18},
+        {10, 17, 17, 0, 6}, {13, 73, 73, 0, 13}, {13, 73, 0, 1, -4}, {5, 0, 61, 0, 3}, {7, -9, -9, 0, 9},
+        {53, 0, 0, 0, 31}, {72, 0, 93, 0, 42}, {72, -48, 60, 0, -30}, {22, 20, -61, 0, 22}, {17, -61, 93, 0, 5},
+        {1, 93, 0, 1, 1}, {1, -61, -61, 0, -3}, {12, 60, -49, 0, 2}, {41, -49, 49, 1, -17}, {1, 73, 73, 0, -1},
     };
     uint32_t i, k, np = 0;
     double worst = 0;
@@ -76,13 +153,12 @@ static void test_pitch(void)
         t->p[P_E1] = (int16_t)C[i].oct;
         t->p[P_E2] = (int16_t)C[i].ovtn;
         t->p[P_E6] = (int16_t)C[i].lock;
-        t->p[P_E5] = 16;
         render(CTL, 0);
         input_on(t, (uint32_t)(60 + C[i].step), 100);
         render(4 * CTL, 0);
         for (k = 0; k < 16u; k++) {
-            double ov = C[i].lock ? xen_ratio_milli(C[i].oct) : xen_ratio_milli(C[i].ovtn);
-            double e = expect_hz(C[i].edo, C[i].oct, C[i].step) * pow(k + 1.0, log2(ov / 1000.0));
+            double ov = spec_ratio(C[i].lock ? C[i].oct : C[i].ovtn);
+            double e = expect_hz(C[i].edo, C[i].oct, C[i].step) * pow(k + 1.0, log2(ov));
             double f, ct;
             if (e > 12000)
                 break;                               /* above the top of the pitch table: left out */
@@ -91,15 +167,111 @@ static void test_pitch(void)
             np++;
             if (fabs(ct) > fabs(worst))
                 worst = ct;
-            CHECK(fabs(ct) < 0.5, "pitch: %d EDO, OCT %.3f, OVTN %.3f%s, step %d, partial %u: %.3f Hz, expected %.3f "
-                  "(%+.2f ct)", C[i].edo, xen_ratio_milli(C[i].oct) / 1000.0, ov / 1000.0, C[i].lock ? " LOCK" : "",
+            CHECK(fabs(ct) < 0.5, "pitch: %d EDO, R %.3f, S %.3f%s, step %d, partial %u: %.3f Hz, expected %.3f "
+                  "(%+.2f ct)", C[i].edo, spec_ratio(C[i].oct), ov, C[i].lock ? " LOCK" : "",
                   C[i].step, k + 1, f, e, ct);
         }
         input_off(t, (uint32_t)(60 + C[i].step));
         render(FS, 0);
     }
-    printf("xen_test: pitch: %u notes, %u partials across EDOs, periods and OVTN, worst %+.3f ct\n",
+    printf("xen_test: pitch: %u notes, %u partials across EDOs 1..72, R and S 1.100..4.000, worst %+.3f ct\n",
            (unsigned)NELEM(C), np, worst);
+}
+
+/* the starting levels (xen_partials) against 32767 x n^-p / sum: within 0.1 dB, or 1 LSB below 64 (-54 dBFS); their
+ * sum; the partial offsets; and a voice of the engine starts with exactly these levels */
+static void test_levels(void)
+{
+    static const int16_t TV[] = {0, 7, 11, 12, 16, 20, 28, 40, 60, 80};
+    uint32_t i, k;
+    double worst = 0;
+    for (i = 0; i < NELEM(TV); i++) {
+        uint16_t lvl[XEN_NP];
+        int32_t c16[XEN_NP], sum = 0;
+        double p = 0.05 * TV[i], tot = 0;
+        xen_partials((int32_t)i * 17 - 61, TV[i], lvl, c16);          /* (S: across the range) */
+        for (k = 1; k <= 16u; k++)
+            tot += pow(k, -p);
+        for (k = 0; k < 16u; k++) {
+            double e = 32767 * pow(k + 1.0, -p) / tot, ec = log2(k + 1.0) * xen_ratio_c16((int32_t)i * 17 - 61);
+            sum += lvl[k];
+            if (e >= 64) {
+                double db = 20 * log10(lvl[k] / e);
+                if (fabs(db) > fabs(worst))
+                    worst = db;
+                CHECK(fabs(db) < 0.1, "levels: p %.2f partial %u: %u, expected %.1f (%+.3f dB)", p, k + 1, lvl[k], e, db);
+            } else {
+                CHECK(fabs(lvl[k] - e) <= 1.0, "levels: p %.2f partial %u: %u, expected %.2f", p, k + 1, lvl[k], e);
+            }
+            CHECK(fabs(c16[k] - ec) <= 1.0, "levels: partial %u at %d / 16 ct, expected %.2f", k + 1, (int)c16[k], ec);
+        }
+        CHECK(abs(sum - 32767) <= 16, "levels: p %.2f: the 16 sum to %d, not 32767", p, (int)sum);
+    }
+    {                                                                /* the engine's voices start at these levels */
+        track_t *t = &trk[0];
+        uint16_t lvl[XEN_NP];
+        uint32_t v;
+        host_tracks_init();
+        host_preset(t, ENGI_XEN, 4);                                 /* 19 BELL: p 0.60, S 2.351 */
+        t->p[P_E3] = 0;
+        render(CTL, 0);
+        input_on(t, 48, 100);                                        /* low, so every partial sounds */
+        render(CTL, 0);
+        xen_track_partials(t->p, lvl, 0);
+        for (v = 0; v < NVOICE; v++)
+            if (t->v[v].active) {
+                xen_v_t *x = &xen_of(t)->v[v];
+                CHECK(x->n == XEN_NP, "levels: %u partials sound, not 16", x->n);
+                for (k = 0; k < x->n; k++)
+                    CHECK(x->g[k] == (int16_t)lvl[k], "levels: the voice's partial %u at %d, xen_partials %u", k + 1,
+                          x->g[k], lvl[k]);
+                break;
+            }
+        input_off(t, 48);
+        render(FS, 0);
+    }
+    printf("xen_test: levels: p 0..4, within %+.3f dB of n^-p, sum 1, the voices' own\n", worst);
+}
+
+/* the overtone decay: partial n's level after t seconds is e^(-(n - 1) k t) of its start, k = 12 / 127 x value */
+static void test_decay(void)
+{
+    static const int16_t KV[] = {20, 64, 127};
+    uint32_t i, k, v, nb = 100;                                      /* 100 blocks: 72.6 ms */
+    double worst = 0;
+    for (i = 0; i < NELEM(KV); i++) {
+        track_t *t = &trk[0];
+        int16_t g0[XEN_NP];
+        host_tracks_init();
+        host_preset(t, ENGI_XEN, 0);
+        t->p[P_E3] = KV[i];
+        t->p[P_E4] = 0;                                              /* every partial starts at 1/16 */
+        render(CTL, 0);
+        input_on(t, 48, 100);
+        render(CTL, 0);
+        for (v = 0; v < NVOICE; v++)
+            if (t->v[v].active)
+                break;
+        memcpy(g0, xen_of(t)->v[v].g, sizeof g0);
+        render(nb * CTL, 0);
+        for (k = 0; k < XEN_NP; k++) {
+            double kk = 12.0 / 127 * KV[i], e = g0[k] * exp(-(double)k * kk * nb * CTL / FS);
+            int16_t g = xen_of(t)->v[v].g[k];
+            if (e >= 64) {
+                double db = 20 * log10(g / e);
+                if (fabs(db) > fabs(worst))
+                    worst = db;
+                CHECK(fabs(db) < 0.1, "decay: k %.2f / s, partial %u: %d after %u blocks, expected %.1f (%+.3f dB)",
+                      kk, k + 1, g, nb, e, db);
+            } else {
+                CHECK(fabs(g - e) <= 1.0, "decay: k %.2f / s, partial %u: %d, expected %.2f", kk, k + 1, g, e);
+            }
+        }
+        CHECK(xen_of(t)->v[v].g[0] == g0[0], "decay: the fundamental decays");
+        input_off(t, 48);
+        render(FS, 0);
+    }
+    printf("xen_test: decay: k 1.9, 6.0, 12 / s, every partial within %+.3f dB of e^-(n-1)kt\n", worst);
 }
 
 static void test_keys(void)
@@ -143,16 +315,24 @@ static void test_dice(void)
     printf("xen_test: dice: 200 detents, %u changed the sound, all in range\n", changed);
 }
 
-static void test_ratio_text(void)
+static void test_text(void)
 {
-    char v[16];
-    const char *u = 0;
-    param_format(&ENG_XEN.edit[1], 0, v, &u);
-    CHECK(!strcmp(v, "2.000"), "ratio: OCT 0 shows %s", v);
-    param_format(&ENG_XEN.edit[1], 80, v, &u);
-    CHECK(!strcmp(v, "3.000"), "ratio: OCT 80 shows %s", v);
-    param_format(&ENG_XEN.edit[2], -64, v, &u);
-    printf("xen_test: ratio text ok (OVTN -64 shows %s)\n", v);
+    static const struct { int k, v; const char *val, *unit; } T[] = {
+        {1, 0, "2.000", ""}, {1, 73, "3.000", ""}, {1, 93, "4.000", ""}, {1, -61, "1.100", ""}, {1, 1, "2.006", ""},
+        {2, 0, "HARM", ""}, {2, 8, "2.047", ""}, {2, -9, "1.949", ""}, {2, 56, "2.351", ""},
+        {0, 12, "12", "EDO"}, {0, 72, "72", "EDO"}, {3, 20, "16", "%"}, {3, 0, "0", "%"}, {3, 127, "100", "%"},
+        {4, 20, "1.00", ""}, {4, 80, "4.00", ""},
+    };
+    uint32_t i;
+    for (i = 0; i < NELEM(T); i++) {
+        char v[16];
+        const char *u = 0;
+        param_format(&ENG_XEN.edit[T[i].k], T[i].v, v, &u);
+        CHECK(!strcmp(v, T[i].val) && !strcmp(u, T[i].unit), "text: %s %d shows \"%s\" \"%s\", not \"%s\" \"%s\"",
+              ENG_XEN.edit[T[i].k].label, T[i].v, v, u, T[i].val, T[i].unit);
+        CHECK(strlen(v) <= 5, "text: %s is longer than a card's 5", v);
+    }
+    printf("xen_test: text ok (2.000, HARM, 12 EDO, 16 %%)\n");
 }
 
 /* -------------------------------------------------------------- WAV --- */
@@ -194,7 +374,7 @@ static void render_presets(const char *dir)
         }
         /* chords from this timbre's partials: 4:5:6 and 10:12:15, as steps of the tuning */
         {
-            double per = xen_ratio_milli(t->p[P_E1]) / 1000.0, ov = t->p[P_E6] ? per : xen_ratio_milli(t->p[P_E2]) / 1000.0;
+            double per = spec_ratio(t->p[P_E1]), ov = t->p[P_E6] ? per : spec_ratio(t->p[P_E2]);
             double st = log2(ov);
             M3 = (uint32_t)lround(edo * log(pow(1.25, st)) / log(per));
             m3 = (uint32_t)lround(edo * log(pow(1.2, st)) / log(per));
@@ -226,10 +406,14 @@ static void render_presets(const char *dir)
 
 int main(int argc, char **argv)
 {
+    test_mapping();
+    test_ranges();
     test_pitch();
+    test_levels();
+    test_decay();
     test_keys();
     test_dice();
-    test_ratio_text();
+    test_text();
     render_presets(argc > 1 ? argv[1] : "build/xen_demo");
     printf("xen_test: %s (%d failures)\n", fails ? "FAILED" : "ok", fails);
     return fails != 0;
