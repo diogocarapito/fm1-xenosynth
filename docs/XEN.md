@@ -42,7 +42,60 @@ lasts), full is pluck (the spec's sustain-to-pluck bar is that gauge).
 **SELECT** steps HOME's pages (`XEN_HOME_PAGES` in `eng_xen.c`, a row of four
 parameter ids a page; the footer says `HOME 1/2`). Page 2 holds the rest of the
 sound until Milestone 5 designs it: **TILT**, **LOCK**, **DICE** and an empty
-card. HOME itself always opens page 1.
+card. HOME itself always opens page 1. Past page 2 SELECT goes on as Felucca's
+SELECT PAGE round does: **MIXER**, **CLOCK**, then HOME page 1 again (left: the
+other way, MIXER back to page 2). That is now the way to MIXER and CLOCK on a
+XEN track, since HOME pressed on HOME steps the graph's views (below); on
+track 4 (DRUM) SELECT is Felucca's HOME, MIXER, CLOCK round.
+
+## HOME views (HOME pressed on HOME)
+
+![SPECTRUM of 19 BELL, a key held](xenosynth/screens/home_spectrum_19_bell.png)
+![SPECTROGRAM of a 19 BELL arpeggio](xenosynth/screens/home_spectrogram_19_bell.png)
+
+**HOME pressed while on HOME** steps the graph under the cards, its name shown
+a moment in the header: **DISSONANCE** (the graph below; XEN tracks only) →
+**SCOPE** (Felucca's oscilloscope) → **SPECTRUM** → **SPECTROGRAM** → back. On
+a track that is not XEN (track 4, DRUM) the round is SCOPE → SPECTRUM →
+SPECTROGRAM. The view is a UI state (not saved): it stays while other pages
+open and when the track changes; DISSONANCE chosen on a XEN track shows the
+scope on track 4 and the graph again on the XEN tracks. HOME pressed on any
+other page goes HOME as before and never steps the view. With MENU > HOME
+TRACKS on, HOME keeps Felucca's HOME, MIXER, CLOCK round (no view to step).
+(`ui_xen.c` `xen_home_tap`, `ui_xen_spec.c`; the analysis `xen_spec.c`.)
+
+- **Signal**: the scope's (MENU > DISPLAY > SCOPE: OUT or MIX), at the full
+  rate. While SPECTRUM or SPECTROGRAM shows, the audio side stores every
+  sample in a 1024-sample ring (`fx.c` `xs_cap`: one store a sample, nothing
+  else, and nothing at all while another view shows).
+- **Analysis**, every other UI frame (the scope's pace): the ring's mean taken
+  off, a Hann window, a 1024-point real FFT (a 512-point complex one and the
+  split; bins 43 Hz apart), the bins' power in dB from a log2 table, all in
+  integers with 32-bit products only (`bsp/docs/CPU.md`). Within 0.1 dB of a
+  double-precision DFT above −70 dBFS (`tests/xen_spec_test.c`).
+- **Axis**: 30 Hz to 16 kHz, log scale, on the dissonance graph's 224 columns;
+  faint lines at 100 Hz, 1 kHz, 10 kHz, named under the graph. A column reads
+  the parabola through the bins around it at the low end (bins wider than
+  columns), the loudest bin inside it higher up.
+- **Range**: 60 dB from the bottom to the top. The top follows the level as the
+  scope auto-scales: 3 dB over the loudest column, in 6 dB steps, up at once,
+  down a step after ~2 s with everything 9 dB under it, never under −24 dBFS.
+- **SPECTRUM**: the levels as a filled curve (theme colour), fast up, falling
+  0.75 dB a frame pair (~25 dB/s); the peaks held ~1 s as dots, then falling.
+  On a XEN track with a key held, ACCENT marks along the top at the 16
+  partials of the lowest held note (C4 · *R*^((note − 60)/*N*) · *n*^log2(*S*),
+  as the voices set them), so the stretched partials line up with the peaks.
+- **SPECTROGRAM**: a waterfall, the newest row at the top, a row every 4 UI
+  frames (~60 ms; the loudest of its two analyses), 47 rows of 2 px (~3 s).
+  16 levels 4 dB apart on a ramp of the palette's colours: SURF → DIM → THEME
+  → ACCENT, so it follows all ten palettes.
+- **Redraws**: only when a level, a peak, the range, a row or the marks move;
+  in silence the views settle and stop redrawing.
+- **Cost**: ~12 µs an analysis on an Apple M-series host (`xen_spec_test`),
+  an estimated 0.6–1.5 ms on the FM-1's 360 MHz core, every other frame; the
+  panel's redraw ~50–60 µs on the host, like the piano roll's (to measure on
+  the FM-1, milestone 4). RAM: 14 244 B in `.pool` (the
+  ring 2 KiB, the analysis and the views' history 12 196 B), ~24 B in `.bss`.
 
 ## The dissonance graph (HOME)
 
@@ -78,16 +131,18 @@ numbers: `xen_diss.c`):
 
 | Control | Does |
 |---|---|
-| SELECT | HOME: XEN's pages (above); elsewhere the open menu's next page, as its button pressed again. MENU > CONTROL > SELECT BPM puts the tempo back on it |
-| Tempo | GLO + SELECT, HOME > CLOCK (HOME tapped twice) KNOB 1, GLO + F4 TAP |
+| HOME | on HOME: the graph's next view (DISSONANCE, SCOPE, SPECTRUM, SPECTROGRAM); elsewhere HOME; held: the MENU |
+| SELECT | HOME: XEN's pages, then MIXER and CLOCK (above); elsewhere the open menu's next page, as its button pressed again. MENU > CONTROL > SELECT BPM puts the tempo back on it |
+| Tempo | GLO + SELECT, CLOCK (SELECT past HOME's pages and MIXER) KNOB 1, GLO + F4 TAP |
 | PRESETS | the track's engine only: tracks 1–3 the eight XEN presets, then the user presets saved from XEN; track 4 the DRUM kits. The PRESETS page's ENG knob does nothing |
 | ALGORITHM | the track |
 | OCT− / OCT+ | the keys move by one period (*N* steps) |
 | SCL, EDIT | reserved: "COMING SOON", no page, no quick layer, LEDs dark. EDIT keeps its actions on STEP (clear), AUTOMATION (delete), USER and PROJECT (rename) |
 | Power-on | T1 HARMONIC 12, T2 19 BELL, T3 GLASS 7, T4 DRUM KIT (`engines.c` `TRK_DEF`) |
 
-With `FELUCCA_XENOSYNTH=0` (core.h) all of this is Felucca's again; the graph
-still replaces the scope on a XEN track.
+With `FELUCCA_XENOSYNTH=0` (core.h) all of this is Felucca's again (HOME on
+HOME opens the MIXER, no SPECTRUM or SPECTROGRAM); the graph still replaces the
+scope on a XEN track.
 
 ## EDIT pages (`FELUCCA_XENOSYNTH=0` only)
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // FM-1 Xenosynth: the virtual FM-1 (build/emu/felucca.wasm) in Node, as the page runs it: it boots onto track 1 = XEN
-// with the dissonance graph on HOME, the graph follows PRESETS and KNOB 3, and a chord sounds. Writes the reference
-// screenshots (240 x 240 PNG, the panel's frame buffer) the README and docs/XEN.md show.
+// with the dissonance graph on HOME, the graph follows PRESETS and KNOB 3, and a chord sounds; HOME on HOME steps the
+// views (SCOPE, SPECTRUM, SPECTROGRAM) with 19 BELL playing. Writes the reference screenshots (240 x 240 PNG, the
+// panel's frame buffer) the README and docs/XEN.md show.
 //   node web/emu/xen_screens.mjs build/emu/felucca.wasm [OUTDIR]     (OUTDIR: docs/xenosynth/screens)
 import fs from "fs";
 import path from "path";
@@ -91,5 +92,65 @@ render(400);
 ex.web_keys(0);
 render(300);
 check(`a chord sounds (peak ${peak.toFixed(3)})`, peak > 0.01);
+
+// HOME pressed on HOME steps the graph's views: DISSONANCE > SCOPE > SPECTRUM > SPECTROGRAM. 19 BELL (S 2.351): its
+// partials stretched, so the SPECTRUM's peaks sit off the harmonic places (the ACCENT marks above show where XEN put them)
+const HOME = 6;
+const tap = (b) => { ex.web_buttons(1 << b); render(60); ex.web_buttons(0); render(120); };
+const now = (name) => { const s = screen(); fs.writeFileSync(path.join(out, `${name}.png`), png(s.raw)); return s.fb; };
+// the SPECTRUM's peaks: each column's curve height (its topmost pixel with another below it: not a peak dot, not the
+// grid lines), then the rises of 8 px or more out of a valley of 8 px or more
+const specPeaks = (fb) => {
+  const px = (x, y) => (fb[(y * 240 + x) * 2] << 8) | fb[(y * 240 + x) * 2 + 1];
+  const bg = px(120, 82), grid = new Set([51, 133, 214]), h = [];
+  for (let x = 8; x < 232; x++) {
+    let top = 176;
+    if (!grid.has(x))
+      for (let y = 82; y < 176; y++) if (px(x, y) !== bg && px(x, y + 1) !== bg) { top = y; break; }
+    h.push(grid.has(x) && h.length ? h[h.length - 1] : 176 - top);
+  }
+  let peaks = 0, lo = h[0], hi = -1;
+  for (const v of h) {
+    if (hi < 0) { lo = Math.min(lo, v); if (v - lo >= 8) { peaks++; hi = v; } }
+    else { hi = Math.max(hi, v); if (hi - v >= 8) { hi = -1; lo = v; } }
+  }
+  return peaks;
+};
+turn(EN.K3, -16);                                             // S back to 2.000
+turn(EN.PRESETS, 4);                                          // HARMONIC 12 -> 19 BELL
+render(1500);
+tap(HOME);
+const scope = screen().fb;
+check("HOME on HOME: the SCOPE (the graph replaced)", graphDiff(bell, scope) > 500);
+tap(HOME);
+ex.web_keys(1 << 7);                                          // key 7 held (7 steps over C4): the partial marks
+render(700);
+const spec = now("home_spectrum_19_bell");
+{
+  const peaks = specPeaks(spec);
+  check(`SPECTRUM of 19 BELL, a key held: the partials as separate peaks (${peaks})`, graphDiff(scope, spec) > 500 && peaks >= 8);
+}
+ex.web_keys(0);
+render(400);
+tap(HOME);                                                    // SPECTROGRAM: an arpeggio, key 7 and 6, 11, 19 steps up
+for (const k of [7, 13, 18, 26, 18, 13]) { ex.web_keys(1 << k); render(330); ex.web_keys(0); render(40); }
+ex.web_keys((1 << 7) | (1 << 13) | (1 << 18));                // .. and the chord
+render(600);
+const sgram = now("home_spectrogram_19_bell");
+ex.web_keys(0);
+{
+  let rowsLit = 0;
+  const bg = (sgram[(178 * 240 + 120) * 2] << 8) | sgram[(178 * 240 + 120) * 2 + 1];
+  for (let y = 82; y < 176; y += 2) {
+    let lit = false;
+    for (let x = 8; x < 232 && !lit; x++) { const i = (y * 240 + x) * 2; lit = ((sgram[i] << 8) | sgram[i + 1]) !== bg && x !== 51 && x !== 133 && x !== 214; }
+    rowsLit += lit;
+  }
+  check(`SPECTROGRAM: the waterfall fills in (${rowsLit} of 47 rows lit)`, graphDiff(spec, sgram) > 500 && rowsLit >= 30);
+}
+tap(HOME);
+render(300);
+const back = screen().fb;
+check("HOME again: DISSONANCE (19 BELL's graph back)", graphDiff(bell, back) < 400);
 console.log(fails ? `xen: ${fails} FAILED` : `xen: all ok (screens in ${out})`);
 process.exit(fails ? 1 : 0);
