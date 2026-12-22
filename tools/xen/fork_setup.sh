@@ -21,7 +21,7 @@ OWNER=$(gh api user --jq .login)
 if gh repo view "$OWNER/$NAME" >/dev/null 2>&1; then
     echo "fork: $OWNER/$NAME exists"
 else
-    gh repo fork "$UPSTREAM" --clone=false --remote=false --fork-name "$NAME"
+    gh repo fork "$UPSTREAM" --clone=false --fork-name "$NAME"   # (with a repository argument gh adds no remote)
     sleep 3
 fi
 
