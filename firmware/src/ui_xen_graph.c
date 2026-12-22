@@ -17,7 +17,14 @@
 #define XG_X0 8                                          /* column 0 of the curve (XEN_DISS_W columns: x 8 .. 231) */
 #define XG_KEYS 8                                        /* held notes the cursors follow */
 
-static int xen_graph_on(void) { return ui.home && !home_tracks() && TSEL->eng_req % NENGINES == ENGI_XEN; }
+static int xen_graph_on(void)
+{
+#if FELUCCA_XENOSYNTH
+    if (xen_view_cur() != XV_DISS)                       /* (HOME pressed on HOME: another view, ui_xen.c) */
+        return 0;
+#endif
+    return ui.home && !home_tracks() && TSEL->eng_req % NENGINES == ENGI_XEN;
+}
 
 /* the layout of the panel or of MENU > LARGE's strip (h: the canvas height): the curve's top and bottom rows, the
  * baseline, the ticks' lengths, the count's line (0: none) */

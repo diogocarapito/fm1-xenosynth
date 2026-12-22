@@ -16,6 +16,9 @@ static int32_t graph_ht = 100;
 #if FELUCCA_XEN
 #include "xen_diss.c"                                 /* XEN's dissonance curve (Xenosynth's HOME graph): the computation */
 #endif
+#if FELUCCA_XENOSYNTH
+#include "xen_spec.c"                                 /* the Xenosynth's HOME SPECTRUM and SPECTROGRAM: the analysis */
+#endif
 
 /* Matches voice.c: attack is linear, decay and release are exponential
  * (env += (target - env) * k each tick, ~99 % after the set time). Time
@@ -1188,9 +1191,18 @@ static void graph_title(void)
 #if FELUCCA_XEN
 #include "ui_xen_graph.c"                            /* XEN's HOME graph (FM-1 Xenosynth): the dissonance curve */
 #endif
+#if FELUCCA_XENOSYNTH
+#include "ui_xen_spec.c"                             /* the Xenosynth's HOME SPECTRUM and SPECTROGRAM */
+#endif
 static void graph_scope(uint16_t c);
 static void graph_home(uint16_t c)                   /* HOME: the scope, or XEN's dissonance graph */
 {
+#if FELUCCA_XENOSYNTH
+    if (xv_on()) {                                   /* (or the SPECTRUM, the SPECTROGRAM: HOME steps the views) */
+        graph_xv();
+        return;
+    }
+#endif
 #if FELUCCA_XEN
     if (xen_graph_on()) {
         graph_xen();
@@ -1205,6 +1217,10 @@ static uint32_t graph_signature(void)
     const page_t *pg = cur_page();
     const track_t *t = TSEL;
     uint32_t h = 2166136261u, i;
+#if FELUCCA_XENOSYNTH
+    if (xv_on())                                     /* SPECTRUM, SPECTROGRAM: this frame's analysis */
+        return xv_sig();
+#endif
 #if FELUCCA_XEN
     if (xen_graph_on())                              /* XEN: a new curve, other ticks or keys */
         return xen_graph_sig();
@@ -2258,6 +2274,9 @@ static void draw_graph(void)
     const track_t *t = TSEL;
     uint16_t c = ACC;
     uint32_t sig;
+#if FELUCCA_XENOSYNTH
+    xs_cap_on = (uint8_t)xv_on();                    /* (the audio side captures for them only while they show) */
+#endif
     if (!ui.home && pg->graph == GR_TRK) {
         draw_tracks();
         return;

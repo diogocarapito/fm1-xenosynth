@@ -2,8 +2,14 @@
 /* FM-1 Xenosynth's controls (docs/xenosynth/SPEC.md, "Tech spec: UI and control changes"), built with
  * FELUCCA_XENOSYNTH: ui.c includes this after its state, so the few hooks in ui.c, ui_input.c and ui_draw.c stay one
  * line each and Felucca's own files stay close to upstream.
- *   HOME pages   SELECT steps XEN's pages (eng_xen.c XEN_HOME_PAGES, four parameter ids a page) on HOME, round;
- *                HOME itself opens page 1, the one with the tuning and the timbre
+ *   HOME pages   SELECT steps XEN's pages (eng_xen.c XEN_HOME_PAGES, four parameter ids a page) on HOME, then on
+ *                as Felucca's SELECT PAGE round goes: MIXER, CLOCK, HOME again (left: the other way); HOME itself
+ *                opens page 1, the one with the tuning and the timbre
+ *   HOME views   HOME pressed on HOME steps the graph under the cards: DISSONANCE (XEN tracks), SCOPE (Felucca's),
+ *                SPECTRUM, SPECTROGRAM (ui_xen_spec.c), its name shown a moment. A UI state, not saved: it stays
+ *                while other pages open and tracks change (on a track that is not XEN, DISSONANCE shows the SCOPE).
+ *                HOME pressed elsewhere goes HOME as before, it never steps the view; MENU > HOME TRACKS keeps
+ *                Felucca's HOME round (HOME, MIXER, CLOCK)
  *   PRESETS      the track's engine only: XEN on tracks 1..3, DRUM on track 4, its factory presets first, then the
  *                user presets made with it (slot order). The FAV and category lists filter that list further */
 
@@ -11,6 +17,47 @@ static uint8_t xen_home_pg;                              /* HOME's XEN page: 0 =
 
 /* HOME shows XEN's pages: the selected track plays XEN and the knobs are its own (not MENU > HOME LEVELS) */
 static int xen_home_on(void) { return ui.home && !home_levels() && TSEL->eng_req % NENGINES == ENGI_XEN; }
+
+/* SELECT on HOME (ui.c page_turn): the next or the last XEN page; 0 past either end (Felucca's round goes on) */
+static int xen_home_turn(int32_t dir)
+{
+    int32_t p = (int32_t)xen_home_pg + (dir > 0 ? 1 : -1);
+    if (p < 0 || p >= (int32_t)XEN_HOME_NPAGES)
+        return 0;
+    xen_home_pg = (uint8_t)p;
+    return 1;
+}
+
+/* HOME's views (xen_view, declared in ui.c: XV_DISS at power-on) */
+enum { XV_DISS, XV_SCOPE, XV_SPEC, XV_SGRAM, XV_COUNT };
+static const char *const XV_NAME[XV_COUNT] = {"DISSONANCE", "SCOPE", "SPECTRUM", "SPECTROGRAM"};
+
+/* the view drawn: DISSONANCE is XEN's (another engine: the SCOPE) */
+static uint32_t xen_view_cur(void)
+{
+    uint32_t v = xen_view % XV_COUNT;
+    return v == XV_DISS && TSEL->eng_req % NENGINES != ENGI_XEN ? XV_SCOPE : v;
+}
+
+/* HOME tapped (ui.c home_tap): on HOME the next view, its name shown; from another page HOME. 0: Felucca's round
+ * (MENU > HOME TRACKS: no view to step) */
+static int xen_home_tap(void)
+{
+    uint32_t v;
+    if (home_tracks())
+        return 0;
+    if (!ui.home) {
+        go_home();
+        return 1;
+    }
+    v = xen_view_cur() + 1u;
+    if (v >= XV_COUNT)
+        v = TSEL->eng_req % NENGINES == ENGI_XEN ? XV_DISS : XV_SCOPE;
+    xen_view = (uint8_t)v;
+    ui_message(XV_NAME[v]);
+    ui.force = 1;
+    return 1;
+}
 
 /* the engine PRESETS lists for the selected track */
 static uint32_t xen_list_engine(void) { return song.sel < NTRK - 1u ? ENGI_XEN : ENGI_DRUM; }

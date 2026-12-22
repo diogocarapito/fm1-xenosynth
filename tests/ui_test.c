@@ -201,6 +201,7 @@ static void ui_power_on(void)
     memset(&favorites, 0, sizeof favorites);
 #if FELUCCA_XENOSYNTH
     xen_home_pg = 0;                              /* (HOME: XEN's page 1) */
+    xen_view = XV_DISS;                           /* (.. and the dissonance graph) */
 #endif
     ml_off();                                     /* (MIDI LEARN off, nothing learned) */
     memset(&undo, 0, sizeof undo);
@@ -2845,8 +2846,8 @@ static int test_page_cycles(void)
         go_home(); ui.fam_last[FAM_TRK] = (uint8_t)i; press(B_HOME);
         ok &= cur_page()->graph == GR_TRK && !ui.home;
     }
-    bad += check("1.2: a remembered page no longer in its family (or none) lands on the family's first; GLO always SONG, "
-                 "HOME always the MIXER first", ok);
+    bad += check_fel("1.2: a remembered page no longer in its family (or none) lands on the family's first; GLO always SONG, "
+                     "HOME always the MIXER first", ok);
 
     /* AUTOMATION: + ADD CHANCE / RATCH, the knobs, EDIT: the step's fields only */
     ui_power_on();
@@ -2950,11 +2951,11 @@ static int test_product_ux(void)
     bad += check("REC in ABOUT does nothing (the document and its scroll stay)",
                  ui.menu == 2 && !ui.menu_scroll && song.rec == 0 && !transport_req);
     ui_power_on(); press(B_HOME);
-    bad += check("1.2: HOME tapped on HOME opens the four-channel MIXER", cur_page()->graph == GR_TRK && !ui.home &&
-                 cur_fam() == FAM_TRK && FAM_BTN[cur_fam()] == B_HOME);
+    bad += check_fel("1.2: HOME tapped on HOME opens the four-channel MIXER", cur_page()->graph == GR_TRK && !ui.home &&
+                     cur_fam() == FAM_TRK && FAM_BTN[cur_fam()] == B_HOME);
     int16_t len = TSEL->p[P_SLEN], send = TSEL->p[P_REV];
     turn(EN_K3, 1);
-    bad += check("MIXER K3 edits reverb, never sequence length", TSEL->p[P_SLEN] == len && TSEL->p[P_REV] == send + 1);
+    bad += check_fel("MIXER K3 edits reverb, never sequence length", TSEL->p[P_SLEN] == len && TSEL->p[P_REV] == send + 1);
     press(B_HOME);
     ok = !ui.home && !ui.menu && str_eq(cur_page()->title, "CLOCK") && cur_fam() == FAM_TRK && FAM_BTN[cur_fam()] == B_HOME;
     {   /* (CLOCK: HOME's LED lit, as on MIXER; GLO's not) */
@@ -2982,7 +2983,7 @@ static int test_product_ux(void)
     ok &= ui.home;
     go_title("CLOCK"); press(B_HOME);
     ok &= ui.home;
-    bad += check("1.2: HOME cycles HOME > MIXER > CLOCK > HOME (CLOCK: BPM SWG CLK, HOME's LED); from any other page HOME", ok);
+    bad += check_fel("1.2: HOME cycles HOME > MIXER > CLOCK > HOME (CLOCK: BPM SWG CLK, HOME's LED); from any other page HOME", ok);
     hold(B_HOME);
     bad += check("1.2: HOME held still opens the menu", ui.menu == 1);
     ui_power_on();
@@ -8275,7 +8276,7 @@ static int test_bpm_lock(void)
     b0 = song.g[G_BPM];
     turn(EN_K1, 1);
     ok = str_eq(cur_page()->title, "CLOCK") && cur_page()->id[0] == G_BPM && song.g[G_BPM] == b0 + 1;
-    bad += check("#58 BPM LOCK ON: HOME > CLOCK KNOB 1 still sets the tempo", ok);
+    bad += check_fel("#58 BPM LOCK ON: HOME > CLOCK KNOB 1 still sets the tempo", ok);
 
     /* ON: GLO + SELECT (a quick turn: a combo, no GLO page), OCT- puts it back, F4 TAP */
     go_title("ENV"); frame();
@@ -10105,10 +10106,21 @@ static int test_xenosynth(void)
     ok = xen_home_pg == 1u && home_param(0, &vp) && vp == &TSEL->p[P_E4] && home_param(1, &vp) &&
          vp == &TSEL->p[P_E6] && home_param(2, &vp) && vp == &TSEL->p[P_E7] && song.g[G_BPM] == bpm && ui.home;
     turn(EN_SELECT, 1);
-    ok &= xen_home_pg == 0u && home_param(0, &vp) && vp == &TSEL->p[P_E1] && home_param(1, &vp) && vp == &TSEL->p[P_E0];
+    ok &= !ui.home && cur_page()->graph == GR_TRK;   /* (then Felucca's round: MIXER, CLOCK, HOME) */
+    turn(EN_SELECT, 1);
+    ok &= !ui.home && str_eq(cur_page()->title, "CLOCK");
+    turn(EN_SELECT, 1);
+    ok &= ui.home && xen_home_pg == 0u && home_param(0, &vp) && vp == &TSEL->p[P_E1] && home_param(1, &vp) &&
+          vp == &TSEL->p[P_E0];
     turn(EN_SELECT, -1);
-    ok &= xen_home_pg == 1u;
-    bad += check("SELECT on HOME: XEN's page 2 (TILT LOCK DICE), page 1 again, round; no tempo change", ok);
+    ok &= !ui.home && str_eq(cur_page()->title, "CLOCK");
+    turn(EN_SELECT, -1);
+    ok &= !ui.home && cur_page()->graph == GR_TRK;
+    turn(EN_SELECT, -1);
+    ok &= ui.home && xen_home_pg == 1u;
+    turn(EN_SELECT, -1);
+    ok &= ui.home && xen_home_pg == 0u && song.g[G_BPM] == bpm;
+    bad += check("SELECT on HOME: XEN's page 2 (TILT LOCK DICE), MIXER, CLOCK, page 1; left the other way; no tempo", ok);
     press(B_ENV);
     ok = !ui.home && str_eq(cur_page()->title, "ENV");
     turn(EN_SELECT, 1);
@@ -10142,6 +10154,70 @@ static int test_xenosynth(void)
     ok &= sel_mode() == SEL_PAGE && ui_prefs2 == 0u;
     song.g[G_BPM] = bpm;
     bad += check("tempo: GLO + SELECT, HOME > CLOCK KNOB 1, MENU > SELECT BPM (PAGE: the stored 0)", ok);
+
+    /* HOME on HOME: the graph's views */
+    go_home();
+    frames(100);
+    ok = xen_view_cur() == XV_DISS && xen_graph_on() && !xv_on() && !xs_cap_on;
+    press(B_HOME);
+    ok &= ui.home && xen_view_cur() == XV_SCOPE && !xen_graph_on() && !xv_on() && msg_is("SCOPE") && xen_home_pg == 0u;
+    press(B_HOME);
+    ok &= ui.home && xen_view_cur() == XV_SPEC && xv_on() && msg_is("SPECTRUM") && xs_cap_on;
+    press(B_HOME);
+    ok &= ui.home && xen_view_cur() == XV_SGRAM && xv_on() && msg_is("SPECTROGRAM") && xs_cap_on;
+    press(B_HOME);
+    ok &= ui.home && xen_view_cur() == XV_DISS && xen_graph_on() && msg_is("DISSONANCE") && !xs_cap_on;
+    bad += check("HOME on HOME (T1, XEN): DISSONANCE > SCOPE > SPECTRUM > SPECTROGRAM > DISSONANCE, named", ok);
+    press(B_HOME);
+    press(B_HOME);                                /* SPECTRUM */
+    press(B_ENV);
+    frame();
+    ok = !ui.home && !xs_cap_on;
+    press(B_HOME);
+    ok &= ui.home && xen_view_cur() == XV_SPEC;
+    go_title("CLOCK");
+    press(B_HOME);
+    ok &= ui.home && xen_view_cur() == XV_SPEC;
+    turn(EN_SELECT, 1);
+    ok &= ui.home && xen_home_pg == 1u && xen_view_cur() == XV_SPEC;
+    turn(EN_SELECT, -1);
+    ok &= xen_home_pg == 0u;
+    bad += check("  the view stays: ENV and back, CLOCK and back (HOME there goes HOME, no step); SELECT: the pages", ok);
+    {   /* a 1 kHz tone in the capture: the SPECTRUM shows it at its column, then silence settles and stops the redraws */
+        uint32_t i;
+        for (i = 0; i < 1024u; i++)
+            xs_cap[i] = (int16_t)lrint(16000.0 * sin(2 * M_PI * 1000.0 * i / FS));
+        frames(64);
+        ok = xs_disp_db(XS_GRID_1K) > -16 * 16 && xs_disp_db(XS_GRID_100) < -60 * 16;
+        memset(xs_cap, 0, sizeof xs_cap);
+        frames(20000);                            /* (released, the peaks fallen, the top down in 2 s steps: ~15 s) */
+        sig = ui.graph_sig;
+        frames(320);
+        ok &= xs_disp_db(XS_GRID_1K) == XS_DB_FLOOR && ui.graph_sig == sig;
+        bad += check("  SPECTRUM: a 1 kHz tone at 1K (not at 100); silence falls to the floor, then no redraws", ok);
+    }
+    for (k = 0; k < 3u; k++)
+        turn(EN_ALGO, 1);                         /* T4: DRUM */
+    ok = song.sel == 3u && xen_view_cur() == XV_SPEC && xv_on();
+    press(B_HOME);
+    ok &= xen_view_cur() == XV_SGRAM;
+    press(B_HOME);
+    ok &= xen_view_cur() == XV_SCOPE && msg_is("SCOPE");
+    press(B_HOME);
+    ok &= xen_view_cur() == XV_SPEC;
+    xen_view = XV_DISS;                           /* DISSONANCE chosen on T1: T4 has the SCOPE, T1 the graph again */
+    ok &= xen_view_cur() == XV_SCOPE && !xen_graph_on();
+    for (k = 0; k < 3u; k++)
+        turn(EN_ALGO, -1);
+    ok &= song.sel == 0u && xen_view_cur() == XV_DISS && xen_graph_on();
+    bad += check("T4 DRUM: SCOPE > SPECTRUM > SPECTROGRAM > SCOPE; T1's DISSONANCE is the SCOPE there", ok);
+    ui_home_view = HV_TRACKS;                     /* MENU > HOME TRACKS: no view to step, Felucca's round */
+    go_home();
+    press(B_HOME);
+    ok = !ui.home && cur_page()->graph == GR_TRK && xen_view_cur() == XV_DISS;
+    ui_home_view = HV_SCOPE;
+    go_home();
+    bad += check("  MENU > HOME TRACKS: HOME on HOME opens the MIXER (Felucca's), the view kept", ok);
 
     /* PRESETS: the track's engine only, factory first, then its user presets */
     trk[0].eng_req = 0;                           /* (a user preset of ANALOG in slot 1, of XEN in slot 3) */

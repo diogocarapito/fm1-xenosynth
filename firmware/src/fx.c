@@ -954,11 +954,23 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
 static int16_t scope_buf[SCOPE_N];
 static uint32_t scope_w;
 static volatile uint8_t scope_mix;
+#if FELUCCA_XENOSYNTH
+/* FM-1 Xenosynth's HOME SPECTRUM and SPECTROGRAM (ui_xen_spec.c): the scope's signal at the full rate, only while one
+ * of them shows (xs_cap_on, set by the UI); the ring in the pool, as the engines' memory the audio side also writes */
+static int16_t xs_cap[1024] __attribute__((section(".pool")));
+static uint32_t xs_cap_w;
+static volatile uint8_t xs_cap_on;
+#endif
 static __attribute__((noinline)) void scope_take_mix(uint32_t n)
 {
     uint32_t i;
     for (i = 1; i < n; i += 2u)                         /* (((x >> 2) * MASTER_FULL) >> 10 is x) */
         scope_buf[scope_w++ & (SCOPE_N - 1u)] = (int16_t)clamp(mix_l[i] + wet[i], -32767, 32767);
+#if FELUCCA_XENOSYNTH
+    if (xs_cap_on)
+        for (i = 0; i < n; i++)
+            xs_cap[xs_cap_w++ & 1023u] = (int16_t)clamp(mix_l[i] + wet[i], -32767, 32767);
+#endif
 }
 
 /* the master with the FX layer's effects between its level and master_out (perform.c) */

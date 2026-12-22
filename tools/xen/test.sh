@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# The quick host tests for the XEN work (no toolchain): XEN itself, its dissonance curve, every engine's renders against
-# tests/golden.txt, and the UI (engine lists, favourites, categories) with and without ADPCM.
+# The quick host tests for the XEN work (no toolchain): XEN itself, its dissonance curve, HOME's spectrum analysis, every
+# engine's renders against tests/golden.txt, and the UI (engine lists, favourites, categories) with and without ADPCM.
 # The full suite (tests/run_tests.sh) needs a firmware build first: the workflow runs it after one.
 #   tools/xen/test.sh
 set -e
@@ -27,10 +27,16 @@ run "XEN dissonance tables: firmware/src/xen_diss_tables.h up to date (tools/gen
 "$PY" tools/xen/dissonance_reference.py --test-header "$OUT/xen_diss_ref.h"
 $CC -O2 -w -Ifirmware/src -I"$OUT" -o "$OUT/xen_diss_test" tests/xen_diss_test.c -lm
 run "XEN dissonance curve: 20 settings against the double-precision reference, scheduling" "$OUT/xen_diss_test"
+# HOME's SPECTRUM and SPECTROGRAM: their tables as committed, then the fixed-point FFT against a double-precision DFT
+"$PY" tools/gen_xen_spec_tables.py "$OUT/xen_spec_tables.h" > /dev/null
+run "XEN spectrum tables: firmware/src/xen_spec_tables.h up to date (tools/gen_xen_spec_tables.py)" \
+    cmp "$OUT/xen_spec_tables.h" firmware/src/xen_spec_tables.h
+$CC -O2 -w -Ifirmware/src -o "$OUT/xen_spec_test" tests/xen_spec_test.c -lm
+run "XEN spectrum: the FFT against a double-precision DFT (sines, two tones, loud, silence), columns, views" "$OUT/xen_spec_test"
 $CC -O2 -w $I -o "$OUT/regress" tests/regress.c -lm
 run "every engine's renders = tests/golden.txt" "$OUT/regress" tests/golden.txt tests/cpu_baseline.txt
 $CC -O1 -w $I -o "$OUT/ui_test" tests/ui_test.c -lm
-run "UI (FM-1 Xenosynth: power-on tracks, HOME graph, SELECT pages, PRESETS by engine, SCL / EDIT, OCT)" "$OUT/ui_test"
+run "UI (FM-1 Xenosynth: power-on tracks, HOME graph and views, SELECT pages, PRESETS by engine, SCL / EDIT, OCT)" "$OUT/ui_test"
 $CC -O1 -w -DFELUCCA_XENOSYNTH=0 $I -o "$OUT/ui_test_felucca" tests/ui_test.c -lm
 run "UI with FELUCCA_XENOSYNTH=0: Felucca's behaviour, all of its checks" "$OUT/ui_test_felucca"
 $CC -O1 -w -DFELUCCA_ADPCM=1 $I -o "$OUT/ui_test_adpcm" tests/ui_test.c -lm
@@ -38,6 +44,6 @@ run "UI with ADPCM (XEN then engine 15)" "$OUT/ui_test_adpcm"
 # The UI renders (tests/ui_render.c): every screen in every palette, the XEN HOME graph's included, the layout lint
 mkdir -p "$OUT/ui_new/ppm"
 $CC -O1 -w "-DFELUCCA_VERSION=\"XEN\"" $I -Itests -o "$OUT/ui_render" tests/ui_render.c -lm
-run "UI renders: layout lint over every screen and palette (the XEN graph: 12, 72 EDO, R 1.10 and 4.00, keys held)" \
+run "UI renders: layout lint over every screen and palette (the XEN graph, SPECTRUM, SPECTROGRAM)" \
     "$OUT/ui_render" "$OUT/ui_new"
 [ $fail -eq 0 ] && echo "xen tests: all ok" || { echo "xen tests: FAILED"; exit 1; }

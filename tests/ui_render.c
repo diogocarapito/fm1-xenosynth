@@ -804,7 +804,8 @@ enum { S_HOME, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESET
        S_DETAIL_COND, S_DETAIL_FILL, S_AUTO_COND, S_GLO_FILL, S_SEQ_EUCLID, S_SEQ_EUCLID_DRUM, S_SEQ_EUCLID_64,
        S_MENU_SELECT, S_PROJECT_ERASE, S_CONFIRM_ERASE_PROJ, S_TOOLS_CLEAN, S_CONFIRM_CLEAN,
        S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC,
-       S_XEN_HOME, S_XEN_72, S_XEN_R110, S_XEN_R400, S_XEN_PAGE2, S_XEN_KEYS, S_COUNT };
+       S_XEN_HOME, S_XEN_72, S_XEN_R110, S_XEN_R400, S_XEN_PAGE2, S_XEN_KEYS, S_XEN_SPEC, S_XEN_SGRAM, S_XEN_SPEC_SILENT,
+       S_DRUM_SPEC, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "auto_steps", "auto_add_chance", "automation", "drum",
     "drum_hand", "drum_cym", "mixer", "mixer_from_home", "mixer_pan", "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
@@ -836,7 +837,8 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "mes
     "layer_seq_euclid_64",
     "menu_select", "project_erase", "confirm_erase_project", "tools_clean", "confirm_clean",
     "menu_midi_track", "menu_midi_channels_unused", "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "edit_phase_fold", "step_rec", "live_rec",
-    "xen_home", "xen_72", "xen_r110", "xen_r400", "xen_page2", "xen_keys"};
+    "xen_home", "xen_72", "xen_r110", "xen_r400", "xen_page2", "xen_keys", "xen_spectrum", "xen_spectrogram",
+    "xen_spectrum_silent", "drum_spectrum"};
 
 /* the STEP page's piano roll (ui_graph.c graph_roll) on track 1, stopped unless said: an empty pattern; ACID in
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
@@ -1027,6 +1029,72 @@ static void xen_scene(int16_t edo, int16_t r, int16_t sv)
 #endif
 }
 
+/* FM-1 Xenosynth's HOME SPECTRUM and SPECTROGRAM (ui_xen_spec.c), their analysis fed as the UI loop would: 19 BELL on
+ * track 1, C4 held (the partial marks), ~0.7 s after the strike (the peaks above the curve); the SPECTROGRAM of an
+ * arpeggio, C4 and 6, 11, 19 steps up (19-EDO's third, fifth, period), a note every 12 rows; the SPECTRUM in silence; the
+ * DRUM track's SPECTRUM of a kick (a 55 Hz sine and a noise burst) */
+#if FELUCCA_XENOSYNTH
+static void xs_fill_note(int32_t note, double amp, double t, uint32_t at)   /* XEN's partials as xen_setup sets them */
+{
+    uint16_t lvl[XEN_NP];
+    int32_t c16[XEN_NP], per = xen_track_partials(TSEL->p, lvl, c16), edo = clamp(TSEL->p[P_E0], 1, XEN_EDO_MAX), k;
+    double base = (note - 60) * (double)per / edo, kd = TSEL->p[P_E3] * 12.0 / 127.0;
+    uint32_t i;
+    for (i = 0; i < XS_N; i++) {
+        double v = 0, ti = (at + i) / (double)FS;
+        for (k = 0; k < XEN_NP; k++) {
+            double f = 261.6256 * pow(2, (base + c16[k]) / 19200.0);
+            if (f < FS / 2)
+                v += lvl[k] / 32768.0 * exp(-kd * k * t) * sin(2 * M_PI * f * ti);
+        }
+        xs_cap[i] = (int16_t)lrint(amp * 32767 * v);
+    }
+    xs_cap_w = 0;
+}
+static void xs_scene(int s)
+{
+    static const int32_t ARP[4] = {60, 66, 71, 79};
+    uint32_t i, rng = 7;
+    if (s == S_DRUM_SPEC) {
+        song.sel = 3;
+    } else {
+        set_engine_of(TSEL, ENGI_XEN);
+        apply_preset_to(TSEL, 4);                    /* 19 BELL */
+    }
+    go_home();
+    xs_reset();
+    xen_view = s == S_XEN_SGRAM ? XV_SGRAM : XV_SPEC;
+    if (s == S_XEN_SPEC) {
+        kb_chn[7] = 1; kb_trk[7] = 0; kb_chord[7][0] = 60;
+        for (i = 0; i < 24u; i++) {
+            xs_fill_note(60, 0.6, i * 0.03, i * 1323u);
+            xs_analyze(xs_cap, 0);
+        }
+    } else if (s == S_XEN_SGRAM) {
+        for (i = 0; i < 2u * XS_ROWS; i++) {
+            xs_fill_note(ARP[i / 24u % 4u], 0.6, i / 2u % 12u * 0.06, i * 1323u);
+            xs_analyze(xs_cap, 0);
+            if (i & 1u)
+                xs_row_push();
+        }
+    } else if (s == S_DRUM_SPEC) {
+        for (i = 0; i < 12u; i++) {
+            uint32_t n;
+            for (n = 0; n < XS_N; n++) {
+                double t = (i * 1323u + n) / (double)FS;
+                rng = rng * 1664525u + 1013904223u;
+                xs_cap[n] = (int16_t)lrint(20000 * exp(-6 * t) * sin(2 * M_PI * 55 * t) +
+                                           3000 * exp(-30 * t) * ((int32_t)(rng >> 16) - 32768) / 32768.0);
+            }
+            xs_analyze(xs_cap, 0);
+        }
+    }                                                /* (S_XEN_SPEC_SILENT: nothing) */
+    xv.started = 1;                                  /* (the frame drawn next: no analysis, no restart) */
+    xv.last = ui.frame;
+    xv.half = (ui.frame + 1u) / 2u;
+}
+#endif
+
 static void setup(int s)
 {
     memset(kb_chn, 0, sizeof kb_chn);               /* no key held (roll_playing holds one) */
@@ -1044,6 +1112,9 @@ static void setup(int s)
         xen_home_pg = 1;
 #endif
         break;
+#if FELUCCA_XENOSYNTH
+    case S_XEN_SPEC: case S_XEN_SGRAM: case S_XEN_SPEC_SILENT: case S_DRUM_SPEC: xs_scene(s); break;
+#endif
     case S_XEN_KEYS:
         xen_scene(12, 0, 0);
         kb_chn[7] = kb_chn[11] = kb_chn[14] = 1;
@@ -2523,8 +2594,8 @@ int main(int argc, char **argv)
                     (double)(clock() - c0) / CLOCKS_PER_SEC / (N * 4) * 1e6, (unsigned long long)(n_text / (N * 4)));
         }
         {   /* the STEP page's piano roll: its panel alone redrawn, and a frame that changes nothing (the signature only) */
-            static const int G[] = {S_ROLL_CHORDS, S_ROLL_PLAYING, S_DRUM};
-            for (k = 0; k < 3u; k++) {
+            static const int G[] = {S_ROLL_CHORDS, S_ROLL_PLAYING, S_DRUM, S_XEN_SPEC, S_XEN_SGRAM};
+            for (k = 0; k < (FELUCCA_XENOSYNTH ? 5u : 3u); k++) {
                 clock_t c0;
                 double tg, ti;
                 setup(G[k]); pal(1); draw(G[k]);

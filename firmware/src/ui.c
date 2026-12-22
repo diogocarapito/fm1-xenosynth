@@ -232,6 +232,9 @@ static struct {
 #if FELUCCA_XENOSYNTH
 static uint8_t xen_home_pg;                     /* ui_xen.c: FM-1 Xenosynth's HOME pages and PRESETS list */
 static int xen_home_on(void);
+static uint8_t xen_view;                        /* .. HOME's views (HOME pressed on HOME) */
+static int xen_home_tap(void);
+static int xen_home_turn(int32_t dir);
 #endif
 
 enum { CF_NONE, CF_CLEAR_SEQ, CF_CLEAR_TRK, CF_OVR_PROJ, CF_OVR_USER, CF_LOAD_PAT,
@@ -815,6 +818,10 @@ static void go_home(void)
 static void home_tap(void)
 {
     uint32_t i = ui.page + 1u;
+#if FELUCCA_XENOSYNTH
+    if (xen_home_tap())                               /* (FM-1 Xenosynth: on HOME the next view, elsewhere HOME) */
+        return;
+#endif
     if (ui.home) {
         ui.fam_last[FAM_TRK] = 0;                     /* (open_family: the family's first, the MIXER) */
         open_family(FAM_TRK);
@@ -833,10 +840,8 @@ static void page_turn(int32_t dir)
     uint32_t fam = ui.home ? (uint32_t)FAM_TRK : cur_page()->fam, i, m = 0, at = 0;
     uint8_t ring[NPAGES + 1u];                          /* the round: page indices, 0xFF HOME */
 #if FELUCCA_XENOSYNTH
-    if (xen_home_on()) {                                /* Xenosynth HOME: XEN's pages (eng_xen.c), round; one page: stays */
-        xen_home_pg = (uint8_t)((xen_home_pg + (dir > 0 ? 1u : XEN_HOME_NPAGES - 1u)) % XEN_HOME_NPAGES);
+    if (xen_home_on() && xen_home_turn(dir))            /* Xenosynth HOME: XEN's pages (eng_xen.c), then MIXER, CLOCK */
         return;
-    }
 #endif
     if (fam == FAM_TRK)
         ring[m++] = 0xFFu;
@@ -851,6 +856,10 @@ static void page_turn(int32_t dir)
     i = ring[(at + (dir > 0 ? 1u : m - 1u)) % m];
     if (i == 0xFFu) {
         go_home();
+#if FELUCCA_XENOSYNTH
+        if (dir < 0)                                    /* (back from MIXER: XEN's last page) */
+            xen_home_pg = (uint8_t)(XEN_HOME_NPAGES - 1u);
+#endif
         return;
     }
     ui.page = (uint8_t)i;
