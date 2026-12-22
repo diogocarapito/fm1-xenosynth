@@ -37,7 +37,8 @@ tools/xen/emu.sh         # virtual FM-1 on http://localhost:8790/ (rebuilds when
 tools/xen/emu.sh --build # rebuild only
 .venv/bin/python tools/xen/gen.py # build/gen (tables, fonts) without JieLi's toolchain
 tools/xen/firmware.sh    # firmware package build/felucca-X.Y.Z-xen.fwsc (Docker Desktop on macOS)
-python3 tools/gen_xen_tables.py   # after changing XEN's ratio mapping or tables
+.venv/bin/python tools/gen_xen_tables.py       # after changing XEN's ratio mapping or tables
+.venv/bin/python tools/gen_xen_diss_tables.py  # after changing the dissonance tables
 sh tests/run_tests.sh    # Felucca's full suite: only after a firmware build (./build.sh)
 ```
 
@@ -49,7 +50,8 @@ firmware/hal, firmware/bsp/chip, firmware/bsp/boards/fm1).
 
 | Path | What |
 |---|---|
-| `firmware/src/eng_xen.c`, `xen_tables.h` | the XEN engine and its generated tables |
+| `firmware/src/eng_xen.c`, `eng_xen.h`, `xen_tables.h` | the XEN engine, its helpers for the graph (`xen_partials`, `xen_track_partials`) and its generated tables |
+| `firmware/src/xen_diss.c`, `xen_diss.h`, `xen_diss_tables.h` | the fixed-point dissonance curve, scheduled a few columns per UI frame (tables: `tools/gen_xen_diss_tables.py`, committed; test.sh checks they are current) |
 | `firmware/src/core.h` | build flags (`FELUCCA_XEN`, add `FELUCCA_XENOSYNTH` here), engine numbers (`ENGI_XEN` = 14) |
 | `firmware/src/engines.c`, `params.c`, `category.c`, `favorites.c`, `fx.c`, `midi_control.c`, `ui_layer.c` | the per-engine tables XEN is wired into |
 | `firmware/src/ui_input.c`, `ui.c`, `ui_graph.c`, `ui_draw.c` | knobs and buttons, pages (`page_turn`), HOME scope (to become the graph) |

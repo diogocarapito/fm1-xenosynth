@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# The quick host tests for the XEN work (no toolchain): XEN itself, every engine's renders against
+# The quick host tests for the XEN work (no toolchain): XEN itself, its dissonance curve, every engine's renders against
 # tests/golden.txt, and the UI (engine lists, favourites, categories) with and without ADPCM.
 # The full suite (tests/run_tests.sh) needs a firmware build first: the workflow runs it after one.
 #   tools/xen/test.sh
@@ -19,6 +19,14 @@ run() { what=$1; shift; if "$@" > "$OUT/last.log" 2>&1; then echo "ok    $what";
 
 $CC -O2 -w $I -o "$OUT/xen_test" tests/xen_test.c -lm
 run "XEN: ratio mapping, ranges, presets, partial pitches, levels, decay, keys, DICE, text, renders (build/xen_demo)" "$OUT/xen_test" build/xen_demo
+# The dissonance curve: its tables as committed = what the generator makes now; the reference's expected values
+# (tools/xen/dissonance_reference.py, numpy) into build/, then the fixed-point curve against them.
+"$PY" tools/gen_xen_diss_tables.py "$OUT/xen_diss_tables.h" > /dev/null
+run "XEN dissonance tables: firmware/src/xen_diss_tables.h up to date (tools/gen_xen_diss_tables.py)" \
+    cmp "$OUT/xen_diss_tables.h" firmware/src/xen_diss_tables.h
+"$PY" tools/xen/dissonance_reference.py --test-header "$OUT/xen_diss_ref.h"
+$CC -O2 -w -Ifirmware/src -I"$OUT" -o "$OUT/xen_diss_test" tests/xen_diss_test.c -lm
+run "XEN dissonance curve: 20 settings against the double-precision reference, scheduling" "$OUT/xen_diss_test"
 $CC -O2 -w $I -o "$OUT/regress" tests/regress.c -lm
 run "every engine's renders = tests/golden.txt" "$OUT/regress" tests/golden.txt tests/cpu_baseline.txt
 $CC -O1 -w $I -o "$OUT/ui_test" tests/ui_test.c -lm

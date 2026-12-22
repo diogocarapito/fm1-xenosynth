@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install Pillow fonttools
+      - run: pip install Pillow fonttools numpy   # numpy: the dissonance reference (tests/xen_diss_test.c)
       - run: sh tools/xen/test.sh
       - uses: actions/upload-artifact@v4
         if: always()
