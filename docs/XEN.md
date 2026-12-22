@@ -40,9 +40,10 @@ partials across 15 tunings).
 
 ## Building
 
-    python3 tools/gen_xen_tables.py      # only if you change the ratio mapping
-    ./build.sh                            # the firmware (JieLi toolchain, see BUILDING.md)
-    sh tests/run_tests.sh                 # host tests, including tests/xen_test.c
+    tools/xen/emu.sh                      # the virtual FM-1 on http://localhost:8790/
+    tools/xen/test.sh                     # the quick tests, tests/xen_test.c included
+    tools/xen/firmware.sh                 # the firmware package (Docker, JieLi toolchain, see XEN_FORK.md)
+    python3 tools/gen_xen_tables.py       # only if you change the ratio mapping
 
 `FELUCCA_XEN=0` builds without it. XEN is engine 14 (15 with `FELUCCA_ADPCM=1`);
 user presets store the engine number, so keep that choice fixed.

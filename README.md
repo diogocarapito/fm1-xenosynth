@@ -2,6 +2,10 @@
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
+> **This is FM-1 XEN, a fork** that adds XEN, an additive xenharmonic engine, a virtual FM-1 on its GitHub Pages
+> site and the scripts in `tools/xen/`. Start with [XEN_FORK.md](XEN_FORK.md). Everything below is upstream
+> Felucca's README; this fork is not supported by Hügelton.
+
 > **Felucca 1.x is now Legacy** and receives bug fixes as needed. **[Fune](https://github.com/hugelton/Fune)**, a small music studio for multiple platforms, is Hügelton's successor to Felucca ([web installer for the FM-1](https://hugelton.com/fune/install/)). Fune is currently not compatible with Felucca: songs, presets and plugins do not currently carry over.
 >
 > Before switching to Fune, save a full backup with the [web editor](https://hugelton.github.io/Felucca/webapp/editor/) (BACKUP > Save). To return to Felucca from Fune, put M-VAVE's official firmware back with their updater, then install Felucca with the [web installer](https://hugelton.github.io/Felucca/); restore the backup from the web editor (BACKUP > Restore).

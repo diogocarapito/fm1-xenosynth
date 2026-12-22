@@ -1,0 +1,150 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The XEN fork on every push to main:
+#   tests     the quick host tests (tools/xen/test.sh): XEN, every engine's renders, the UI
+#   emulator  the virtual FM-1 (web/emu) in WebAssembly, checked in Node
+#   firmware  the package for a real FM-1 (build/felucca-X.Y.Z-xen.fwsc), then Felucca's full host suite;
+#             it needs JieLi's toolchain and SDK from their servers: if those fail, the site goes out without it
+#   pages     https://<owner>.github.io/<repo>/: the virtual FM-1, the installer for the package, the editor
+name: XEN
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: xen-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install Pillow fonttools
+      - run: sh tools/xen/test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xen-preset-renders
+          path: build/xen_demo/*.wav
+
+  emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install Pillow fonttools
+      - uses: mymindstorm/setup-emsdk@v14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python3 tools/xen/gen.py
+      - run: EMU_PREVIEW=0 sh web/emu/build.sh
+      - name: the emulator against the native build (boot, keys, MIDI, screen, LEDs, PLAY, saves, bit for bit)
+        run: |
+          I="-Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1"
+          cc -O2 -ffp-contract=off -w $I -o build/emu_native web/emu/native_check.c -lm
+          build/emu_native build/emu_native.f32
+          node web/emu/emu_test.mjs build/emu/felucca.wasm build/emu_native.f32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator
+          path: build/emu
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install Pillow fonttools
+      - uses: actions/cache@v4
+        with:
+          path: ~/.jieli
+          key: jieli-toolchain-1
+      - name: JieLi toolchain (pkgman.jieliapp.com)
+        run: '[ -x ~/.jieli/toolchain/pi32v2/bin/clang ] || sh tools/get_toolchain.sh'
+      - uses: actions/cache@v4
+        with:
+          path: ~/fw-AC79_AIoT_SDK
+          key: ac79-sdk-1.2.1
+      - name: JieLi AC79 SDK (gitee.com)
+        run: |
+          [ -f ~/fw-AC79_AIoT_SDK/cpu/wl82/tools/uboot.boot ] || git clone --depth 1 \
+            --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
+      - name: build (version vX.Y.Z-xen)
+        id: build
+        run: |
+          VER=$(sed -n 's/^#define FELUCCA_VERSION "v\([^"]*\)".*/\1/p' firmware/src/felucca.c | head -n 1)
+          REL="${VER}-xen"
+          ./build.sh --release "$REL"
+          echo "release=$REL" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ steps.build.outputs.release }}
+          path: build/release-${{ steps.build.outputs.release }}
+      - name: Felucca's full host suite (after the build, as BUILDING.md)
+        run: AC79_SDK="$HOME/fw-AC79_AIoT_SDK" sh tests/run_tests.sh
+
+  pages:
+    needs: [emulator, firmware]
+    if: always() && needs.emulator.result == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator
+          path: build/emu
+      - name: the firmware package, if the firmware job made one (its upload comes before the full suite)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: firmware-*
+          path: build/fw
+          merge-multiple: true
+      - name: the site
+        run: |
+          mkdir -p site
+          PKG=$(ls build/fw/felucca-*.fwsc 2>/dev/null | head -n 1 || true)
+          if [ -n "$PKG" ]; then
+            REL=$(basename "$PKG" .fwsc)
+            REL=${REL#felucca-}
+            python3 web/make_site.py "$PKG" "$REL" site
+            FW="$REL"
+          else
+            echo "::warning::no firmware package in this run: the site has the virtual FM-1 only"
+            FW=""
+          fi
+          mkdir -p site/webapp
+          cp -r build/emu site/webapp/try
+          sed -e "s|@REPO@|${{ github.repository }}|g" -e "s|@FIRMWARE@|$FW|g" -e "s|@SHA@|${GITHUB_SHA::7}|g" \
+            tools/xen/site_index.html > site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
