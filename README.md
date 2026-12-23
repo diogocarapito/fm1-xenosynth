@@ -19,8 +19,9 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
 
 - **KNOB 1** octave ratio *R* (the period), **KNOB 2** divisions (EDO, 1–72), **KNOB 3** overtone ratio *S*,
   **KNOB 4** overtone decay; the graph follows *R* and *S* at once.
-- **HOME** pressed on HOME steps the graph: **DISSONANCE** → **SCOPE** → **SPECTRUM** (with a key held, marks at
-  the note's 16 partials) → **SPECTROGRAM** (a scrolling waterfall) → back.
+- **HOME** pressed on HOME steps the graph: **DISSONANCE** → **SCOPE** → **SPECTRUM** (with keys held, bars at
+  the notes' 16 partials labelled with their ratio to the lowest note, a row lower for each newer note) →
+  **SPECTROGRAM** (a scrolling waterfall) → back.
 - **SELECT**: page 2 of HOME (spectral tilt, LOCK *S* = *R*, DICE: a random sound), then MIXER and CLOCK; on other
   pages, the next page. The tempo: GLO + SELECT, or CLOCK.
 - **PRESETS**: the eight XEN tunings (HARMONIC 12, BOHLEN PIERCE, 19 BELL …), then your saved XEN sounds;
@@ -29,7 +30,7 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
 - Hold two or more keys: a cursor marks each interval on the curve.
 
 <img src="docs/xenosynth/screens/home_spectrum_19_bell.png" width="240"
-     alt="HOME, SPECTRUM: 19 BELL's stretched partials as separate peaks, the marks above where XEN puts them">
+     alt="HOME, SPECTRUM: 19 BELL's stretched partials as separate peaks, the bars above where XEN puts them, with their ratios">
 
 The design is [docs/xenosynth/SPEC.md](docs/xenosynth/SPEC.md), the engine [docs/XEN.md](docs/XEN.md).
 <br clear="right">

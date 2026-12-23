@@ -94,19 +94,20 @@ render(300);
 check(`a chord sounds (peak ${peak.toFixed(3)})`, peak > 0.01);
 
 // HOME pressed on HOME steps the graph's views: DISSONANCE > SCOPE > SPECTRUM > SPECTROGRAM. 19 BELL (S 2.351): its
-// partials stretched, so the SPECTRUM's peaks sit off the harmonic places (the ACCENT marks above show where XEN put them)
+// partials stretched, so the SPECTRUM's peaks sit off the harmonic places (the ratio bars above show where XEN put them
+// and their ratios to the lowest note held)
 const HOME = 6;
 const tap = (b) => { ex.web_buttons(1 << b); render(60); ex.web_buttons(0); render(120); };
 const now = (name) => { const s = screen(); fs.writeFileSync(path.join(out, `${name}.png`), png(s.raw)); return s.fb; };
 // the SPECTRUM's peaks: each column's curve height (its topmost pixel with another below it: not a peak dot, not the
-// grid lines), then the rises of 8 px or more out of a valley of 8 px or more
+// grid lines) under the ratio bars' rows (y 76 .. 119), then the rises of 8 px or more out of a valley of 8 px or more
 const specPeaks = (fb) => {
   const px = (x, y) => (fb[(y * 240 + x) * 2] << 8) | fb[(y * 240 + x) * 2 + 1];
   const bg = px(120, 82), grid = new Set([51, 133, 214]), h = [];
   for (let x = 8; x < 232; x++) {
     let top = 176;
     if (!grid.has(x))
-      for (let y = 82; y < 176; y++) if (px(x, y) !== bg && px(x, y + 1) !== bg) { top = y; break; }
+      for (let y = 120; y < 176; y++) if (px(x, y) !== bg && px(x, y + 1) !== bg) { top = y; break; }
     h.push(grid.has(x) && h.length ? h[h.length - 1] : 176 - top);
   }
   let peaks = 0, lo = h[0], hi = -1;
@@ -129,6 +130,29 @@ const spec = now("home_spectrum_19_bell");
 {
   const peaks = specPeaks(spec);
   check(`SPECTRUM of 19 BELL, a key held: the partials as separate peaks (${peaks})`, graphDiff(scope, spec) > 500 && peaks >= 8);
+}
+ex.web_keys(1 << 7 | 1 << 13);                                // a chord struck a key after another: 6 and 11 steps up
+render(250);
+ex.web_keys(1 << 7 | 1 << 13 | 1 << 18);
+render(450);
+const chord = now("home_spectrum_19_bell_chord");
+{   // the ratio bars' rows (y 76 .. 119, 11 px each): a staircase, the bars of a note from its row down, the first on
+    // top; a bar: a 1 px line through its row's first 5 px with nothing beside it
+  const px = (fb, x, y) => (fb[(y * 240 + x) * 2] << 8) | fb[(y * 240 + x) * 2 + 1];
+  const bg = px(chord, 120, 82);
+  const bars = (fb, y) => {
+    let n = 0;
+    for (let x = 9; x < 231; x++) {
+      let line = true;
+      for (let d = 0; d < 5 && line; d++)
+        line = px(fb, x, y + d) !== bg && px(fb, x - 1, y + d) === bg && px(fb, x + 1, y + d) === bg;
+      n += line;
+    }
+    return n;
+  };
+  const lit = [76, 87, 98].map((y) => bars(chord, y)), one = [76, 87, 98].map((y) => bars(spec, y));
+  check(`  3 notes struck in turn: a row of bars more for each (${lit.join(" ")}; 1 note: ${one.join(" ")})`,
+        lit[0] >= 10 && lit[1] >= one[1] + 8 && lit[2] >= one[2] + 8);
 }
 ex.web_keys(0);
 render(400);

@@ -51,6 +51,7 @@ track 4 (DRUM) SELECT is Felucca's HOME, MIXER, CLOCK round.
 ## HOME views (HOME pressed on HOME)
 
 ![SPECTRUM of 19 BELL, a key held](xenosynth/screens/home_spectrum_19_bell.png)
+![SPECTRUM of 19 BELL, three keys struck one after another](xenosynth/screens/home_spectrum_19_bell_chord.png)
 ![SPECTROGRAM of a 19 BELL arpeggio](xenosynth/screens/home_spectrogram_19_bell.png)
 
 **HOME pressed while on HOME** steps the graph under the cards, its name shown
@@ -82,20 +83,58 @@ TRACKS on, HOME keeps Felucca's HOME, MIXER, CLOCK round (no view to step).
   down a step after ~2 s with everything 9 dB under it, never under −24 dBFS.
 - **SPECTRUM**: the levels as a filled curve (theme colour), fast up, falling
   0.75 dB a frame pair (~25 dB/s); the peaks held ~1 s as dots, then falling.
-  On a XEN track with a key held, ACCENT marks along the top at the 16
-  partials of the lowest held note (C4 · *R*^((note − 60)/*N*) · *n*^log2(*S*),
-  as the voices set them), so the stretched partials line up with the peaks.
+- **Ratio bars** (SPECTRUM, XEN tracks, keys held): a bar at each of the 16
+  partials of every held note (C4 · *R*^((note − 60)/*N*) · *n*^log2(*S*), as
+  the voices set them), so the stretched partials line up with the peaks, and
+  on the bars the partial's frequency ratio:
+  - **Relative to the lowest held note's fundamental**, for every note. So
+    partials of different notes that coincide show the same number: where two
+    notes' partials meet (or nearly meet) is where the chord sounds smooth with
+    this timbre, the dissonance graph's dips seen on the actual notes. A newer
+    note's own fundamental shows the interval it makes with the lowest (in 12
+    EDO, G over C reads 1.5; in 19 EDO six steps read 1.24).
+  - **Format**: three significant figures, trailing zeros dropped: `1`, `2.35`,
+    `3.88`, `1.5`, `10.2`, `24`, `131` (two decimals below 10, one below 100,
+    then whole numbers; at most 4 characters). HARMONIC 12 reads 1, 2, 3 … 16.
+    Worked in integers from the partials' cents through the dissonance
+    curve's exp2 table, rounded once (`xv_ratio_e4`, `xv_ratio_text`).
+  - **Staircase**: up to **3** held notes, in the order they started. The first
+    note's bars start at the panel's top row, each newer note's one row
+    (11 px) lower. A released note's row goes; the others keep their order and
+    close up. A 4th note held is not shown (with 4, the 4th got one label at
+    most and a 4th row of ticks over the curve). The lowest note's bars are in
+    ACCENT, the others' in TEXT (on GREY every label is TEXT: its texts blend on
+    the red channel, where its blue ACCENT is dark).
+  - **Labels**: in S (the smallest face), at the top of the bar: right of it by
+    default, its ink a free pixel from the bar; left of it when the right runs
+    past the graph or has no room. When neither side of its row has room, the
+    label steps a row down (up to 2 rows: 3 levels a note, 4 rows in all,
+    y 0–43 of the panel, the plot's top 40 %), and its bar runs down to it. In
+    those lower rows a label first takes a side that covers no higher partial's
+    bar (one that might still need to step down); then any side. Lower partials
+    first, each note's partial 1, then each note's partial 2, and so on. A label
+    keeps 3 free pixels from any other label, bar or tick (so it sits clearly
+    nearer its own bar), and clears the plot under it (the curve passes behind
+    it). A bar whose label fits nowhere stays a 5 px tick. One 19 BELL note
+    reads 1, 2.35, 3.88, 5.53, then a few of the crowded high partials.
+  - **Cost**: placed once when the held notes, the sound's ratios (KNOB 1, 2,
+    3, LOCK) or the track change (`xv_place`, ~11 µs on the host for 3 notes;
+    an estimated 0.5–1.4 ms on the FM-1 by the analysis's host-to-FM-1 ratio,
+    in that one frame; to measure in milestone 4); a frame otherwise only
+    draws them. They change the panel's signature only then, so a held chord in
+    silence still stops redrawing. RAM: 684 B in `.pool`.
 - **SPECTROGRAM**: a waterfall, the newest row at the top, a row every 4 UI
   frames (~60 ms; the loudest of its two analyses), 47 rows of 2 px (~3 s).
   16 levels 4 dB apart on a ramp of the palette's colours: SURF → DIM → THEME
   → ACCENT, so it follows all ten palettes.
-- **Redraws**: only when a level, a peak, the range, a row or the marks move;
+- **Redraws**: only when a level, a peak, the range, a row or the ratio bars move;
   in silence the views settle and stop redrawing.
 - **Cost**: ~12 µs an analysis on an Apple M-series host (`xen_spec_test`),
   an estimated 0.6–1.5 ms on the FM-1's 360 MHz core, every other frame; the
   panel's redraw ~50–60 µs on the host, like the piano roll's (to measure on
   the FM-1, milestone 4). RAM: 14 244 B in `.pool` (the
-  ring 2 KiB, the analysis and the views' history 12 196 B), ~24 B in `.bss`.
+  ring 2 KiB, the analysis and the views' history 12 196 B), ~24 B in `.bss`;
+  the ratio bars 684 B more in `.pool`.
 
 ## The dissonance graph (HOME)
 
