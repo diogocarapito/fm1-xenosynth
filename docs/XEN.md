@@ -199,14 +199,22 @@ scope on a XEN track.
 `P_E5` is unused (it was PARTS: there are always 16 partials).
 
 **LOCK ON** makes OVTN follow OCT, so the timbre is stretched exactly like the
-tuning (Sethares' matched timbre: stretched chords stay consonant).
+tuning (Sethares' matched timbre: stretched chords stay consonant). While it is
+on, HOME's OVTN card shows the S you hear (OCT's ratio; `HARM` only at 2.000)
+with a lock icon. Turning **KNOB 3** lets LOCK go: the first detent starts S
+from OCT's value and moves it one step, so there is no jump, and the screen
+says **LOCK OFF**. With LFO held (MOMENTARY) LOCK comes back with S when LFO is
+let go; a MIDI CC learned to OVTN turns LOCK off too. KNOB 1 keeps LOCK: S
+follows R.
 
 **DICE**: one detent right (**ROLL**) is a new random sound; one detent left
 (**NUDGE**) changes the current one a little. It springs back to "-". The sound
 it made lives in the other values, so **SAVE** keeps it as a user preset. ROLL
 picks 5–31 EDO, R 2.000 (3 in 10) or 1.83–2.22, S 1.95–2.29 (or, 1 in 4,
-2.31–3.45), decay 0–46 %, tilt 0.35–2.20, LOCK 4 in 10; NUDGE moves R by
-5 cents, S by up to 10 cents, decay and tilt a little, EDO by one now and then.
+2.31–3.45), decay 0–46 %, tilt 0.35–2.20, and in 4 rolls of 10 S = R (a
+matched timbre, stored in S so KNOB 3 still works); NUDGE moves R by 5 cents,
+S by up to 10 cents (S = R stays matched), decay and tilt a little, EDO by one
+now and then. DICE never changes LOCK.
 
 ## Formulas
 

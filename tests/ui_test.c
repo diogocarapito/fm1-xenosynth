@@ -10288,6 +10288,60 @@ static int test_xenosynth(void)
     TSEL->p[P_E0] = 12;
     frame();
     bad += check("  EDO: the ticks redrawn at once (the curve kept)", ok);
+    {   /* LOCK (page 2) makes S follow R. KNOB 3 then lets it go: S from R's value, one detent a step from it */
+        int32_t c16[XEN_NP];
+        TSEL->p[P_E1] = 17;                       /* R 2.101, S 2.047, LOCK on: S heard = 2.101 */
+        TSEL->p[P_E2] = 8;
+        TSEL->p[P_E6] = 1;
+        frames(64);
+        (void)xen_track_partials(TSEL->p, 0, c16);
+        ok = c16[1] == xen_ratio_c16(17) && !strncmp(ui.col[2], "OVTN|2.101|", 11) && xen_card_locked(&TSEL->p[P_E2]);
+        bad += check("  LOCK on: S heard = R, the OVTN card shows R's 2.101 (with the lock)", ok);
+        turn(EN_K1, 1);                           /* KNOB 1 (R) with LOCK on: S follows, LOCK stays */
+        frames(64);
+        (void)xen_track_partials(TSEL->p, 0, c16);
+        ok = TSEL->p[P_E1] == 18 && TSEL->p[P_E6] == 1 && TSEL->p[P_E2] == 8 && c16[1] == xen_ratio_c16(18) &&
+             !strncmp(ui.col[2], "OVTN|2.107|", 11);
+        bad += check("  LOCK on, KNOB 1: R 2.107, S heard follows it (graph and sound), the card too", ok);
+        TSEL->p[P_E1] = 17;
+        frames(64);
+        n = xen_diss_serial();
+        turn(EN_K1 + 2u, 1);                      /* KNOB 3, one detent */
+        frames(64);
+        (void)xen_track_partials(TSEL->p, 0, c16);
+        ok = TSEL->p[P_E6] == 0 && TSEL->p[P_E2] == 18 && c16[1] == xen_ratio_c16(18) && msg_is("LOCK OFF") &&
+             xen_diss_serial() != n && !xen_card_locked(&TSEL->p[P_E2]) && !strncmp(ui.col[2], "OVTN|2.107|", 11);
+        bad += check("  LOCK on, KNOB 3: LOCK OFF (said), S = R + one step (2.101 -> 2.107), graph recomputed", ok);
+        TSEL->p[P_E2] = 0;
+        TSEL->p[P_E6] = 1;                        /* R 2.101 locked, S stored HARM: the card is R's, not HARM */
+        frames(64);
+        ok = !strncmp(ui.col[2], "OVTN|2.101|", 11);
+        TSEL->p[P_E1] = 0;                        /* R 2.000 locked: the S heard is 2.000, HARM */
+        frames(64);
+        ok &= !strncmp(ui.col[2], "OVTN|HARM|", 10);
+        TSEL->p[P_E1] = 17;
+        frames(64);
+        btn_down(B_LFO);                          /* MOMENTARY: LOCK off while LFO is held, back with S after */
+        frame();
+        turn(EN_K1 + 2u, -1);
+        ok &= TSEL->p[P_E6] == 0 && TSEL->p[P_E2] == 16 && msg_is("LOCK OFF");
+        btn_up(B_LFO);
+        frames(64);
+        ok &= TSEL->p[P_E6] == 1 && TSEL->p[P_E2] == 0;
+        bad += check("  LOCK on: HARM only for R 2.000; LFO held + KNOB 3: LOCK off, both back on release", ok);
+        midi_cc_set(TSEL, P_E2, 127);             /* a CC to S (MIDI LEARN): LOCK off, the CC's S */
+        ok = TSEL->p[P_E6] == 0 && TSEL->p[P_E2] == XEN_RATIO_MAX;
+        midi_cc_set(TSEL, P_E1, 64);              /* .. to R: LOCK as it is */
+        TSEL->p[P_E6] = 1;
+        midi_cc_set(TSEL, P_E1, 0);
+        ok &= TSEL->p[P_E6] == 1 && TSEL->p[P_E1] == XEN_RATIO_MIN;
+        bad += check("  LOCK on, a MIDI CC to S: LOCK off; to R: LOCK stays", ok);
+        TSEL->p[P_E0] = 12;
+        TSEL->p[P_E1] = 0;
+        TSEL->p[P_E2] = 0;
+        TSEL->p[P_E6] = 0;
+        frames(100);
+    }
 
     /* SELECT: XEN's HOME pages; the open menu's pages; the tempo elsewhere */
     bpm = song.g[G_BPM];

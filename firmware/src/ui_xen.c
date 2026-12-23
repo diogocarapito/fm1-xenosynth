@@ -28,6 +28,29 @@ static int xen_home_turn(int32_t dir)
     return 1;
 }
 
+/* KNOB k on HOME about to turn vp of track t (ui_input.c): S with LOCK on lets LOCK go (eng_xen.c xen_lock_release:
+ * S from the S heard, so the detent is one step from it) and says so. AUTOMATION and the motion base see LOCK off, as
+ * they see S; held LFO (MOMENTARY, mom) puts LOCK back with S when LFO is let go (no room for it: the turn as before) */
+static void xen_knob_lock(track_t *t, const int16_t *vp, int momentary)
+{
+    if (vp != &t->p[P_E2] || !xen_s_locked(t))
+        return;
+    if (momentary) {
+        if (mom.n >= MOM_N)
+            return;
+        mom.vp[mom.n] = &t->p[P_E6];
+        mom.v[mom.n] = t->p[P_E6];
+        mom.n++;
+    }
+    (void)xen_lock_release(t, P_E2);
+    if (!momentary)
+        (void)motion_capture(t, P_E6, 0);
+    ui_message("LOCK OFF");
+}
+
+/* HOME's OVTN card while LOCK makes S follow R (ui_draw.c): it shows R's value, the S heard, with a lock */
+static int xen_card_locked(const int16_t *vp) { return xen_home_on() && vp == &TSEL->p[P_E2] && xen_s_locked(TSEL); }
+
 /* HOME's views (xen_view, declared in ui.c: XV_DISS at power-on) */
 enum { XV_DISS, XV_SCOPE, XV_SPEC, XV_SGRAM, XV_COUNT };
 static const char *const XV_NAME[XV_COUNT] = {"DISSONANCE", "SCOPE", "SPECTRUM", "SPECTROGRAM"};

@@ -993,15 +993,23 @@ static void draw_columns(void)
         for (c = 0; c < 4u; c++) {
             int16_t *vp;
             const param_desc_t *d = home_param(c, &vp);
-            param_format(d, *vp, val, &unit);
+            int32_t v = *vp;
+            uint32_t icon = param_icon(d, v);
+#if FELUCCA_XENOSYNTH
+            if (xen_card_locked(vp)) {                 /* (XEN's S with LOCK on: the S heard, R's, and the lock) */
+                v = TSEL->p[P_E1];
+                icon = ICON_X_LOCK;
+            }
+#endif
+            param_format(d, v, val, &unit);
             card_mot_of(vp);
             card_span_of(d);
             if (home_levels())                         /* 1.5: T1..T4 LEVEL, the track's cushion, muted: DIM */
-                draw_column(c, "LEVEL", val, unit, trk[c].p[P_MUTE] ? T_DIM : VAL(c), RATIO(d, *vp), trk_icon(c, 1));
+                draw_column(c, "LEVEL", val, unit, trk[c].p[P_MUTE] ? T_DIM : VAL(c), RATIO(d, v), trk_icon(c, 1));
             else if (FELUCCA_XENOSYNTH && d->min == d->max)   /* (a page's unused knob: an empty card) */
                 draw_column(c, "", "", "", T_THEME, -1, ICON_NONE);
             else
-                draw_column(c, d->label, val, unit, VAL(c), RATIO(d, enum_rank(d, *vp)), param_icon(d, *vp));
+                draw_column(c, d->label, val, unit, VAL(c), RATIO(d, enum_rank(d, v)), icon);
         }
         return;
     }

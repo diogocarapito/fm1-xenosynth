@@ -805,7 +805,7 @@ enum { S_HOME, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESET
        S_MENU_SELECT, S_PROJECT_ERASE, S_CONFIRM_ERASE_PROJ, S_TOOLS_CLEAN, S_CONFIRM_CLEAN,
        S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC,
        S_XEN_HOME, S_XEN_72, S_XEN_R110, S_XEN_R400, S_XEN_PAGE2, S_XEN_KEYS, S_XEN_SPEC, S_XEN_SGRAM, S_XEN_SPEC_SILENT,
-       S_DRUM_SPEC, S_XEN_SPEC_3, S_XEN_SPEC_4, S_XEN_SPEC_R110, S_XEN_SPEC_R400, S_XEN_SGRAM_3, S_COUNT };
+       S_DRUM_SPEC, S_XEN_SPEC_3, S_XEN_SPEC_4, S_XEN_SPEC_R110, S_XEN_SPEC_R400, S_XEN_SGRAM_3, S_XEN_LOCKED, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "auto_steps", "auto_add_chance", "automation", "drum",
     "drum_hand", "drum_cym", "mixer", "mixer_from_home", "mixer_pan", "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
@@ -839,7 +839,7 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "mes
     "menu_midi_track", "menu_midi_channels_unused", "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "edit_phase_fold", "step_rec", "live_rec",
     "xen_home", "xen_72", "xen_r110", "xen_r400", "xen_page2", "xen_keys", "xen_spectrum", "xen_spectrogram",
     "xen_spectrum_silent", "drum_spectrum", "xen_spectrum_3", "xen_spectrum_4", "xen_spectrum_r110",
-    "xen_spectrum_r400", "xen_spectrogram_3"};
+    "xen_spectrum_r400", "xen_spectrogram_3", "xen_locked"};
 
 /* the STEP page's piano roll (ui_graph.c graph_roll) on track 1, stopped unless said: an empty pattern; ACID in
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
@@ -1151,6 +1151,12 @@ static void setup(int s)
     case S_XEN_72: xen_scene(72, 0, 0); break;
     case S_XEN_R110: xen_scene(12, -61, -61); break;
     case S_XEN_R400: xen_scene(13, 93, 93); break;
+    case S_XEN_LOCKED:                               /* LOCK on: OVTN shows R's 2.101 with the lock (S stored 2.351) */
+        xen_scene(10, 17, 56);
+        TSEL->p[P_E6] = 1;
+        (void)xen_graph_sig();
+        xen_diss_work(0);
+        break;
     case S_XEN_PAGE2:
         xen_scene(19, 0, 56);
 #if FELUCCA_XENOSYNTH

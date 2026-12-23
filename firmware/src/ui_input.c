@@ -114,6 +114,10 @@ static int mom_turn(uint32_t k, int32_t s)
         if (i == 0u)
             ui_message("MOMENTARY  [OCT+] KEEP");
     }
+#if FELUCCA_XENOSYNTH
+    if (ui.home)
+        xen_knob_lock(home_trk(k), vp, 1);           /* (XEN's S with LOCK on: LOCK off too, until LFO is let go) */
+#endif
     *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
     return 1;
 }
@@ -1910,6 +1914,9 @@ static void ui_input(void)
         if (ui.home) {
             int16_t *vp;
             const param_desc_t *d = home_param(k, &vp);
+#if FELUCCA_XENOSYNTH
+            xen_knob_lock(home_trk(k), vp, 0);          /* (XEN's S with LOCK on: LOCK off, S from R's, "LOCK OFF") */
+#endif
             *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
             motion_capture(home_trk(k), (uint32_t)(vp - home_trk(k)->p), *vp);   /* (LEVELS: that track's, as MIXER) */
             ml_knob(home_trk(k), (uint32_t)(vp - home_trk(k)->p));

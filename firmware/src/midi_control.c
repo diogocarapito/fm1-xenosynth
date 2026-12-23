@@ -237,6 +237,10 @@ static void midi_cc_set(track_t *t, uint32_t id, uint32_t value)
 {
     const param_desc_t *d = param_desc_of(eng_idx(t->eng_req), id);
     int32_t v = d->min + ((int32_t)value * (d->max - d->min) + 63) / 127;
+#if FELUCCA_XENOSYNTH
+    if (xen_lock_release(t, id))                  /* (XEN's S with LOCK on: LOCK off, so the CC is heard; eng_xen.c) */
+        (void)motion_capture(t, P_E6, 0);
+#endif
     if (d->max <= d->min || t->p[id] == v)
         return;
     t->p[id] = (int16_t)v;

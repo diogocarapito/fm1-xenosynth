@@ -315,6 +315,55 @@ static void test_dice(void)
     printf("xen_test: dice: 200 detents, %u changed the sound, all in range\n", changed);
 }
 
+/* DICE leaves LOCK as the user set it (it used to turn it on in four rolls of ten, and KNOB 3 then did nothing heard);
+ * a ROLL makes S = R itself in about four of ten instead, and a NUDGE keeps such a matched timbre matched */
+static void test_dice_lock(void)
+{
+    track_t *t = &trk[0];
+    uint32_t seed, matched = 0, rolls = 0;
+    host_tracks_init();
+    host_preset(t, ENGI_XEN, 0);
+    for (seed = 1; seed <= 1000u; seed++) {
+        int16_t lock = (int16_t)(seed & 1u);
+        t->p[P_E6] = lock;
+        xen_of(t)->rng = seed * 2654435761u;
+        t->p[P_E7] = 1;                                              /* ROLL */
+        render(CTL, 0);
+        CHECK(t->p[P_E6] == lock, "dice lock: ROLL (seed %u) changed LOCK %d -> %d", seed, lock, t->p[P_E6]);
+        matched += t->p[P_E2] == t->p[P_E1];
+        rolls++;
+        if (t->p[P_E2] == t->p[P_E1]) {
+            t->p[P_E7] = -1;                                         /* NUDGE: still matched, LOCK as it was */
+            render(CTL, 0);
+            CHECK(t->p[P_E2] == t->p[P_E1] && t->p[P_E6] == lock, "dice lock: NUDGE (seed %u) unmatched S or "
+                  "changed LOCK", seed);
+        } else {
+            t->p[P_E7] = -1;
+            render(CTL, 0);
+            CHECK(t->p[P_E6] == lock, "dice lock: NUDGE (seed %u) changed LOCK", seed);
+        }
+    }
+    CHECK(matched * 100u >= rolls * 35u && matched * 100u <= rolls * 47u, "dice lock: %u of %u rolls S = R, not ~40 %%",
+          matched, rolls);
+    printf("xen_test: dice lock: %u rolls, LOCK never changed, %u (%u %%) S = R\n", rolls, matched,
+           matched * 100u / rolls);
+#if FELUCCA_XENOSYNTH
+    {   /* KNOB 3 / a CC on S with LOCK on (eng_xen.c xen_lock_release): S from R's value, LOCK off, the same sound */
+        int32_t a[XEN_NP], b[XEN_NP];
+        t->p[P_E1] = 17;
+        t->p[P_E2] = 56;
+        t->p[P_E6] = 1;
+        (void)xen_track_partials(t->p, 0, a);
+        CHECK(!xen_lock_release(t, P_E1) && t->p[P_E6] == 1, "lock release: R must leave LOCK on");
+        CHECK(xen_lock_release(t, P_E2) && t->p[P_E6] == 0 && t->p[P_E2] == 17, "lock release: S = R's 17, LOCK off");
+        (void)xen_track_partials(t->p, 0, b);
+        CHECK(!memcmp(a, b, sizeof a), "lock release: the partials changed");
+        CHECK(!xen_lock_release(t, P_E2), "lock release: twice");
+        printf("xen_test: lock release: S from R, LOCK off, the partials as they were\n");
+    }
+#endif
+}
+
 static void test_text(void)
 {
     static const struct { int k, v; const char *val, *unit; } T[] = {
@@ -413,6 +462,7 @@ int main(int argc, char **argv)
     test_decay();
     test_keys();
     test_dice();
+    test_dice_lock();
     test_text();
     render_presets(argc > 1 ? argv[1] : "build/xen_demo");
     printf("xen_test: %s (%d failures)\n", fails ? "FAILED" : "ok", fails);

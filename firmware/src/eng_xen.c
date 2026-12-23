@@ -183,7 +183,8 @@ static uint32_t xen_rnd(xen_part_t *xp, uint32_t n)
 static void xen_bump(int16_t *p, int32_t d, int32_t lo, int32_t hi) { *p = (int16_t)clamp(*p + d, lo, hi); }
 
 /* the ranges are those of XEN's first layout, as ratios and exponents: R 2.000 or 1.83..2.22, S 1.95..2.29 or (one in
- * four) 2.31..3.46, k 0..46 %, p 0.35..2.20; a NUDGE moves a ratio by 5 or 10 cents */
+ * four) 2.31..3.46, k 0..46 %, p 0.35..2.20; a NUDGE moves a ratio by 5 or 10 cents. DICE never touches LOCK: it is
+ * the user's (it used to turn it on in four rolls of ten, and KNOB 3 then seemed dead); a ROLL makes S = R instead */
 static void xen_dice(track_t *t, xen_part_t *xp, int fresh)
 {
     int16_t *p = t->p;
@@ -191,16 +192,21 @@ static void xen_dice(track_t *t, xen_part_t *xp, int fresh)
         xp->rng = 0x9E3779B9u ^ (xp->tick * 2654435761u);           /* the time of the first detent: the seed */
     if (fresh) {
         p[P_E0] = (int16_t)(5 + xen_rnd(xp, 27));                    /* 5..31 EDO */
+        int32_t matched, s;
         p[P_E1] = (int16_t)(xen_rnd(xp, 10) < 3 ? 0 : -30 + (int32_t)xen_rnd(xp, 67));   /* 2.000, or 1.83..2.22 */
-        p[P_E6] = (int16_t)(xen_rnd(xp, 10) < 4);
-        p[P_E2] = (int16_t)(xen_rnd(xp, 4) ? -9 + (int32_t)xen_rnd(xp, 56) : 50 + (int32_t)xen_rnd(xp, 33));
+        matched = xen_rnd(xp, 10) < 4;                               /* four in ten: S = R, a matched timbre */
+        s = xen_rnd(xp, 4) ? -9 + (int32_t)xen_rnd(xp, 56) : 50 + (int32_t)xen_rnd(xp, 33);
+        p[P_E2] = (int16_t)(matched ? p[P_E1] : s);                  /* (S itself, not LOCK: KNOB 3 still moves it) */
         p[P_E3] = (int16_t)xen_rnd(xp, 60);
         p[P_E4] = (int16_t)(7 + xen_rnd(xp, 38));
     } else {
+        int32_t matched = p[P_E2] == p[P_E1];
         if (!xen_rnd(xp, 4))
             xen_bump(&p[P_E0], xen_rnd(xp, 2) ? 1 : -1, 1, XEN_EDO_MAX);
         xen_bump(&p[P_E1], (int32_t)xen_rnd(xp, 3) - 1, XEN_RATIO_MIN, XEN_RATIO_MAX);
-        if (!p[P_E6])
+        if (matched)
+            p[P_E2] = p[P_E1];                                      /* a matched timbre stays matched */
+        else if (!p[P_E6])
             xen_bump(&p[P_E2], (int32_t)xen_rnd(xp, 5) - 2, XEN_RATIO_MIN, XEN_RATIO_MAX);
         xen_bump(&p[P_E3], (int32_t)xen_rnd(xp, 11) - 5, 0, 127);
         xen_bump(&p[P_E4], (int32_t)xen_rnd(xp, 7) - 3, 0, XEN_TILT_MAX);
@@ -283,4 +289,20 @@ static const uint8_t XEN_HOME_PAGES[][4] = {
     {P_E4, P_E6, P_E7, P_E5},                                        /* spectral tilt, LOCK, DICE, - */
 };
 #define XEN_HOME_NPAGES ((uint32_t)NELEM(XEN_HOME_PAGES))
+
+/* S follows R on track t: XEN with LOCK on */
+static int xen_s_locked(const track_t *t) { return t->eng_req % NENGINES == ENGI_XEN && t->p[P_E6]; }
+
+/* parameter id of track t is about to be set by hand (KNOB 3 on HOME, a MIDI CC): S with LOCK on lets LOCK go, so the
+ * edit is heard. S first takes the stored value of the S that sounded, R's (the two share one mapping), so a knob's
+ * detent moves the sound one step from where it was, with no jump; then LOCK goes off. In that order the audio
+ * interrupt sees the same S at every moment between the two writes. 1: LOCK was let go */
+static int xen_lock_release(track_t *t, uint32_t id)
+{
+    if (id != P_E2 || !xen_s_locked(t))
+        return 0;
+    t->p[P_E2] = t->p[P_E1];
+    t->p[P_E6] = 0;
+    return 1;
+}
 #endif
