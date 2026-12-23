@@ -37,7 +37,7 @@ run "XEN spectrum: the FFT against a double-precision DFT (sines, two tones, lou
 $CC -O2 -w $I -o "$OUT/regress" tests/regress.c -lm
 run "every engine's renders = tests/golden.txt" "$OUT/regress" tests/golden.txt tests/cpu_baseline.txt
 $CC -O1 -w $I -o "$OUT/ui_test" tests/ui_test.c -lm
-run "UI (FM-1 Xenosynth: power-on tracks, HOME graph and views, SELECT pages, PRESETS by engine, SCL / EDIT, OCT)" "$OUT/ui_test"
+run "UI (FM-1 Xenosynth: power-on tracks, HOME graph and views, SELECT pages, PRESETS by engine, SCL / EDIT as Felucca's, OCT)" "$OUT/ui_test"
 $CC -O1 -w -DFELUCCA_XENOSYNTH=0 $I -o "$OUT/ui_test_felucca" tests/ui_test.c -lm
 run "UI with FELUCCA_XENOSYNTH=0: Felucca's behaviour, all of its checks" "$OUT/ui_test_felucca"
 $CC -O1 -w -DFELUCCA_ADPCM=1 $I -o "$OUT/ui_test_adpcm" tests/ui_test.c -lm

@@ -165,7 +165,7 @@ static int check(const char *what, int ok)
 }
 
 /* a check of Felucca behaviour that the FM-1 Xenosynth changes (FELUCCA_XENOSYNTH: SELECT steps the pages, PRESETS lists
- * the track's engine, SCL and EDIT are reserved): counted with the flag at 0 (tools/xen/test.sh builds both), shown
+ * the track's engine): counted with the flag at 0 (tools/xen/test.sh builds both), shown
  * and not counted at 1, where test_xenosynth checks what replaces it */
 static int check(const char *what, int ok);
 static int check_fel(const char *what, int ok)
@@ -10441,7 +10441,7 @@ static int test_xen_ratio_bars(void)
 
 /* FM-1 Xenosynth (docs/xenosynth/SPEC.md, "Tech spec: UI and control changes"): the power-on tracks, the HOME graph,
  * SELECT through the pages (the tempo on GLO + SELECT, HOME > CLOCK, MENU > SELECT BPM), PRESETS by the track's engine,
- * ALGORITHM, SCL and EDIT reserved, OCT by a period */
+ * ALGORITHM, SCL and EDIT as Felucca's, OCT by a period */
 static int test_xenosynth(void)
 {
     int bad = 0, ok;
@@ -10699,36 +10699,27 @@ static int test_xenosynth(void)
     up_put(0, 0);
     up_put(2, 0);
 
-    /* SCL and EDIT: reserved */
+    /* SCL and EDIT: Felucca's, back (2026-12-23): their pages and, held, their quick layers, on a XEN track */
     go_home();
-    ui_leds();                                    /* (its first call maps the LEDs: then ours) */
-    memset(led_pos, 0xFF, sizeof led_pos);
-    led_pos[panel.btn[B_SCL]] = 0u << 3 | 1u;
-    led_pos[panel.btn[B_EDIT]] = 0u << 3 | 2u;
-    led_pos[panel.btn[B_HOME]] = 0u << 3 | 3u;
     press(B_SCL);
-    ok = ui.home && msg_is("COMING SOON");
-    ui.msg_t = 0;
+    ok = !ui.home && cur_page()->fam == FAM_SCL && cur_page()->id[0] == P_ROOT;
+    go_home();
     press(B_EDIT);
-    ok &= ui.home && msg_is("COMING SOON");
-    btn_down(B_EDIT);
-    frames(800);
-    ok &= !ui.layer && ui.home;
-    btn_up(B_EDIT);
-    frame();
-    ui_leds();
-    ok &= (fm1_led[0] & 6u) == 0u && (fm1_led[0] & 8u) != 0u && !(fm1_led_breath[0] & 6u);
-    led_pos_init();
-    bad += check("SCL, EDIT: COMING SOON, no page, no layer when held; their LEDs dark", ok);
+    ok &= !ui.home && cur_page()->fam == FAM_EDIT && cur_page()->id[0] == P_E0 && TSEL->eng_req == ENGI_XEN;
+    go_home();
     btn_down(B_SCL);
-    frame();
-    key_down(7);
-    frame();
-    ok = kb_chn[7] != 0u && !ui.layer;
-    key_up(7);
+    frames(800);
+    ok &= ui.layer == LAYER_SCL;
     btn_up(B_SCL);
     frames(100);
-    bad += check("  SCL held: the keys still play", ok);
+    btn_down(B_EDIT);
+    frames(800);
+    ok &= ui.layer == LAYER_EDIT;
+    btn_up(B_EDIT);
+    frames(100);
+    ok &= !ui.layer && TSEL->eng_req == ENGI_XEN;
+    go_home();
+    bad += check("SCL, EDIT: their pages (SCL, EDIT 1 = XEN's E0..E3), held their layers", ok);
 
     /* OCT: a period, N steps */
     song.octave = 0;

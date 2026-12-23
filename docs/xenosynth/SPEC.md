@@ -17,7 +17,7 @@ It runs inside the existing Felucca fork (fm1-xenosynth). Its sound engine keeps
 
 ### Non-goals for this version
 
-- Advanced sound-design menus (the SCL and EDIT buttons are reserved for them; see open questions).
+- Advanced sound-design menus (SCL and EDIT keep Felucca's own pages; see “Settled after review”).
 - Changes to the envelope, FX, LFO, ARP, SEQ and GLOBAL pages.
 - Non-equal scales (Scala files, just intonation tables) and per-partial editing.
 
@@ -110,7 +110,7 @@ Knob 4 sets how fast the upper partials die away while a note sounds. At 0 % eve
 | ENV, FX, LFO, ARP, SEQ, GLO | Unchanged from Felucca |
 | SAVE, PLAY/STOP, REC | Unchanged from Felucca |
 | OCT−, OCT+ | Move the keyboard by one period (*N* steps), not by 12 semitones |
-| SCL, EDIT | Disabled for now; reserved for the advanced sound-design menus |
+| SCL, EDIT | Felucca's own: SCL (root, scale, quantize, chords) and EDIT (the engine's pages, VOICE, held: the engine and quick actions) |
 
 ### Keys
 
@@ -243,7 +243,7 @@ All Xenosynth behaviour sits behind one build flag, `FELUCCA_XENOSYNTH` (default
 | Page 1 knobs | `eng_xen.c` `.knob` and `.edit` | `{P_E0..P_E3}` remapped as in the engine parameter table |
 | Value display | `params.c` | Ratios with three decimals (`2.000`), `HARM` at an overtone ratio of 2.000, decay in % with a sustain-to-pluck bar |
 | HOME graph | new `GR_XEN` in `ui_graph.c`, HOME page entry in `ui.c` | Replaces the oscilloscope when the selected track’s engine is XEN |
-| SCL and EDIT disabled | `ui_input.c`, the family-button switch (`case B_SCL`, `case B_EDIT`) | Return early with a short message (“COMING SOON”); their LEDs stay off |
+| SCL and EDIT | unchanged Felucca code | Disabled from Dec 22 to Dec 23, 2026, then restored at the user's request |
 | OCT− / OCT+ by period | `eng_xen.c` `xen_keys` | Already in place: the keys move by *N* steps per octave press |
 | Tracks at power-on | `TRK_DEF` in `core.h` | Tracks 1–3 on XEN, track 4 on DRUM |
 | XEN-only synth | follows from the PRESETS filter and EDIT disabled | No other synth engine can be picked; DRUM stays on track 4 for rhythm |
@@ -293,7 +293,7 @@ Every change is checked on the computer and in the virtual FM-1 before it reache
 | --- | --- | --- |
 | `tests/xen_test.c` (extended) | Every partial’s pitch across tunings with the new ratio mapping; *starting levels against n^−p and decay rates against (n − 1) × k*; page-1 ranges; DICE stays in range | Pitch within 0.5 cent; levels within 0.1 dB; all values in range |
 | `tests/xen_diss_test.c` (new) | The fixed-point curve against a double-precision reference for 20 settings of *R*, *S*, *p* | Every column within 1 % of the peak; dip columns within ±1 column; the same steps accented |
-| `tests/ui_test.c` with `FELUCCA_XENOSYNTH=1` | SELECT pages, PRESETS lists only XEN, ALGORITHM selects tracks, SCL and EDIT disabled, OCT moves by *N* steps | All checks pass; with the flag at 0, Felucca’s own checks still pass |
+| `tests/ui_test.c` with `FELUCCA_XENOSYNTH=1` | SELECT pages, PRESETS lists only XEN, ALGORITHM selects tracks, SCL and EDIT open their pages and layers, OCT moves by *N* steps | All checks pass; with the flag at 0, Felucca’s own checks still pass |
 | `tests/ui_render.c` | The HOME graph in all 10 palettes, dense tunings (*N* = 72), extreme ratios | No layout lint findings |
 | `tests/regress.c` | Renders of every engine and preset | Felucca’s 98 renders unchanged; XEN’s new renders recorded once, then stable |
 | Virtual FM-1 (`web/emu`) | Boot, PRESETS to an XEN sound, knob turns, chord audio, a screenshot of the graph | Graph matches a reference image; audio not silent and matches the native build bit for bit |
@@ -307,7 +307,7 @@ Each milestone ends in something you can play in the virtual FM-1; only the four
 
 1. **Engine remap.** Page-1 mapping (5-cent steps near 2:1), knob 4 as overtone decay over time, 16 fixed partials, the eight factory presets, `xen_test` updated. Done when the presets play in the virtual FM-1.
 2. **Dissonance core.** The fixed-point curve function and `xen_diss_test` against the double-precision reference. Done when all 20 settings pass.
-3. **Screen and controls.** The HOME graph, SELECT through each menu’s sets, PRESETS by track engine, tracks 1–3 on XEN and track 4 on DRUM, SCL and EDIT disabled, UI and render tests. Done when the graph follows the knobs in the virtual FM-1.
+3. **Screen and controls.** The HOME graph, SELECT through each menu’s sets, PRESETS by track engine, tracks 1–3 on XEN and track 4 on DRUM, UI and render tests. Done when the graph follows the knobs in the virtual FM-1.
 4. **On the FM-1.** Firmware build, CPU measurement, voice cap, listening. Done when 4 or more voices play without dropouts and the graph redraws in time.
 5. **Page 2 (next).** Spectral tilt, DICE, LOCK and a choice of decay shapes.
 
@@ -326,7 +326,7 @@ Each milestone ends in something you can play in the virtual FM-1; only the four
 
 ### Settled after review
 
-- **SCL button.** Confirmed (Dec 22, 2026): “Sel” in the original brief meant SCL; SCL and EDIT are both disabled.
+- **SCL button.** Confirmed (Dec 22, 2026): “Sel” in the original brief meant SCL; SCL and EDIT were disabled. Reversed (Dec 23, 2026): SCL and EDIT work as in Felucca again.
 
 ## Sources
 

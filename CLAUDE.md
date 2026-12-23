@@ -22,11 +22,11 @@ The product name is **FM-1 Xenosynth**; the engine's short on-screen name stays 
    against `tools/xen/dissonance_reference.py`.
 3. Screen and controls behind `FELUCCA_XENOSYNTH`: HOME graph (`GR_XEN`, replaces the scope), SELECT =
    Felucca's SEL_PAGE behaviour by default, PRESETS filtered by the track's engine, tracks 1–3 XEN and
-   track 4 DRUM, SCL and EDIT disabled.
+   track 4 DRUM (SCL and EDIT were disabled here; restored 2026-12-23).
 4. On the FM-1: CPU measurement, voice cap (at least 4, target 8). Needs the user and the hardware.
 5. Page 2: spectral tilt, DICE, LOCK, decay shapes.
 
-Decided (2026-12-22): "Sel" in the original brief meant the SCL button; SCL and EDIT are both disabled.
+Decided (2026-12-22): "Sel" in the original brief meant the SCL button. Reversed (2026-12-23): SCL and EDIT work as in Felucca again.
 The first goal is a browser demo: milestones 1–3, playable in the virtual FM-1 (GitHub Pages).
 
 ## Commands

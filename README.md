@@ -31,7 +31,7 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
   pages, the next page. The tempo: GLO + SELECT, or CLOCK.
 - **PRESETS**: the eight XEN tunings (HARMONIC 12, BOHLEN PIERCE, 19 BELL …), then your saved XEN sounds;
   DRUM kits on track 4. **ALGORITHM**: the track.
-- **OCT− / OCT+** move the keys by one period; each key is one step. **SCL** and **EDIT** are reserved ("COMING SOON").
+- **OCT− / OCT+** move the keys by one period; each key is one step. **SCL** and **EDIT** work as in Felucca.
 - Hold keys: each note's fundamental gets a bar labelled with its ratio to the lowest note held (C E G: 1, 1.26,
   1.5), each newer note a row lower; on DISSONANCE the bars are cursors at the intervals on the curve.
 - **XENO**, the default palette (MENU > DISPLAY > COLOR, after Felucca's ten): violet black, turquoise, pink,

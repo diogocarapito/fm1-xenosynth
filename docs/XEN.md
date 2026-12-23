@@ -221,7 +221,7 @@ numbers: `xen_diss.c`):
 | PRESETS | the track's engine only: tracks 1–3 the eight XEN presets, then the user presets saved from XEN; track 4 the DRUM kits. The PRESETS page's ENG knob does nothing |
 | ALGORITHM | the track |
 | OCT− / OCT+ | the keys move by one period (*N* steps) |
-| SCL, EDIT | reserved: "COMING SOON", no page, no quick layer, LEDs dark. EDIT keeps its actions on STEP (clear), AUTOMATION (delete), USER and PROJECT (rename) |
+| SCL, EDIT | Felucca's: SCL's pages (ROOT moves the keys by steps; XEN's keys skip the 12-note quantizer) and EDIT's (EDIT 1 / 2 = XEN's E0..E7, VOICE); held, their quick layers (EDIT + a key: the track's engine) |
 | Power-on | T1 HARMONIC 12, T2 19 BELL, T3 GLASS 7, T4 DRUM KIT (`engines.c` `TRK_DEF`) |
 
 With `FELUCCA_XENOSYNTH=0` (core.h) all of this is Felucca's again (HOME on
@@ -354,7 +354,6 @@ checks every XEN value it shows against the firmware's `param_format` (`tests/de
 
 ## Still to do
 
-- Milestone 5: page 2 designed (tilt, DICE, LOCK, decay shapes); SCL and EDIT
-  as the advanced sound-design menus.
+- Milestone 5: page 2 designed (tilt, DICE, LOCK, decay shapes).
 - On the hardware: `XEN_VCOST` (280) is scaled from host instruction counts
   against the other engines. Measure 8 voices × 16 partials on the FM-1.

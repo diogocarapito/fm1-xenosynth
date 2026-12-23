@@ -42,7 +42,7 @@
 #ifndef FELUCCA_XENOSYNTH
 #define FELUCCA_XENOSYNTH FELUCCA_XEN   /* FM-1 Xenosynth's screen and controls (docs/xenosynth/SPEC.md): XEN's dissonance
                                   * graph on HOME, SELECT steps the pages, PRESETS lists the track's engine only, tracks
-                                  * 1..3 XEN and 4 DRUM at power-on, SCL and EDIT reserved. 0: Felucca's behaviour */
+                                  * 1..3 XEN and 4 DRUM at power-on (SCL and EDIT as Felucca's). 0: Felucca's behaviour */
 #endif
 #if FELUCCA_XENOSYNTH && !FELUCCA_XEN
 #error "FELUCCA_XENOSYNTH needs FELUCCA_XEN (the Xenosynth is the XEN engine's instrument)"
