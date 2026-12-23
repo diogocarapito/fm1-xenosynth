@@ -36,6 +36,8 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
   1.5), each newer note a row lower; on DISSONANCE the bars are cursors at the intervals on the curve.
 - **XENO**, the default palette (MENU > DISPLAY > COLOR, after Felucca's ten): violet black, turquoise, pink,
   with purple and blue in the OVERTONES bars and the SPECTROGRAM.
+- **Terminus**, the bitmap font, for all the text on the screen and the keycaps: 6x12 labels, 8x16 bold values,
+  16x32 bold big numbers, every pixel sharp (Felucca uses Inter Tight).
 
 <img src="docs/xenosynth/screens/home_overtones_19_bell.png" width="240"
      alt="HOME, OVERTONES: 19 BELL's 16 partials as bars, purple to turquoise, 2.35 and 3.88 times the fundamental">

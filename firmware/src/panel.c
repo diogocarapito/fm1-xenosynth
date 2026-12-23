@@ -114,8 +114,8 @@ static uint32_t leds_step(uint32_t m, int32_t s)
 }
 
 static void palette_apply(void);               /* (ui.c: the palette in use, CUSTOM or a built-in one) */
-#if defined(FELUCCA_XENOSYNTH) && UI_XENO_ON != FELUCCA_XENOSYNTH
-#error "ui_palettes.h (tools/gen_ui_palettes.py) and core.h disagree on FELUCCA_XENOSYNTH"
+#if defined(FELUCCA_XENOSYNTH) && (UI_XENO_ON != FELUCCA_XENOSYNTH || UI_TERMINUS_ON != FELUCCA_XENOSYNTH)
+#error "ui_palettes.h / ui_fonts.h (tools/gen_ui_palettes.py, gen_aa_font.py) and core.h disagree on FELUCCA_XENOSYNTH"
 #endif
 static void settings_init(void)
 {

@@ -100,9 +100,12 @@ def generate():
     for old in ("felucca_font.h", "felucca_icons.h"):     # headers of the bitmap font and icon atlas
         (GEN / old).unlink(missing_ok=True)
     tools = SRC / "tools"
-    cmds = [[tools / "gen_aa_font.py", GEN / "ui_fonts.h", "--preset", "inter-tight"],
+    # (FM-1 Xenosynth: ui_fonts.h takes Terminus's faces from ui_fonts_terminus.h with FELUCCA_XENOSYNTH)
+    cmds = [[tools / "gen_aa_font.py", GEN / "ui_fonts.h", "--preset", "inter-tight", "--alt", GEN / "ui_fonts_terminus.h"],
+            [tools / "gen_aa_font.py", GEN / "ui_fonts_terminus.h", "--preset", "terminus"],
             [tools / "gen_aa_icons.py", GEN / "ui_icons.h"],
-            [tools / "gen_aa_keycaps.py", GEN / "ui_keycaps.h"],
+            [tools / "gen_aa_keycaps.py", GEN / "ui_keycaps.h", "--terminus",
+             SRC / "assets" / "fonts" / "terminus" / "ter-u12n.bdf.gz"],
             [tools / "gen_ui_palettes.py", GEN / "ui_palettes.h"],
             [tools / "gen_tables.py", GEN / "felucca_tables.h"],
             [tools / "gen_fm6_patches.py", GEN / "felucca_fm6.h"],

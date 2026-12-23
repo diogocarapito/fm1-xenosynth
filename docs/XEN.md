@@ -274,6 +274,29 @@ stays what it was; the editor's COLOR lists XENO 11th (CUSTOM, when one is
 stored, after it). With `FELUCCA_XENOSYNTH=0` it is not built: ten palettes,
 GREY by default.
 
+## The font: Terminus
+
+The Xenosynth draws its text in Terminus 4.49.1 by Dimitar Toshkov Zhekov (SIL
+OFL 1.1, `assets/fonts/terminus/`), a bitmap font, at its native sizes, in place
+of Felucca's Inter Tight:
+
+| Face | Terminus | Inter Tight (Felucca) | Used for |
+|---|---|---|---|
+| S | 6x12 (caps 8 rows) | 12 px / 400 (caps 9) | labels, hints, lists, the keycaps' labels |
+| M | 8x16 bold (caps 10) | 15 px / 500 (caps 11) | values, headers, menu rows |
+| L | 16x32 bold (caps 20) | 28 px / 600 (caps 21) | MENU > LARGE's values, titles |
+
+Every pixel is ink or not and every character is a whole number of pixels wide,
+so there are no phases and no kerning (`tools/bdf_raster.py` reads the BDF;
+`tools/gen_aa_font.py --preset terminus` writes `build/gen/ui_fonts_terminus.h`,
+which `ui_fonts.h` includes with `FELUCCA_XENOSYNTH`). Each face keeps the line
+box (height, baseline) of the Inter face it replaces, so the layouts' baselines
+stay; centring by the capitals' band (`CAP_IN`) adapts to the shorter caps. The
+keycaps (`tools/gen_aa_keycaps.py --terminus`) are 14 px tall instead of 13, so
+the 8 rows of caps sit in the middle, on the rows of the hint word beside them.
+The tables cost 5.5 KB of flash instead of 42.8 KB. With `FELUCCA_XENOSYNTH=0`
+Felucca keeps Inter Tight, pixel for pixel.
+
 ## EDIT pages (`FELUCCA_XENOSYNTH=0` only)
 
 - **TUNE**: DIV (EDO), OCT, OVTN, DECAY (stored order `P_E0..P_E3`)
