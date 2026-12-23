@@ -33,7 +33,7 @@ run "XEN dissonance curve: 20 settings against the double-precision reference, s
 run "XEN spectrum tables: firmware/src/xen_spec_tables.h up to date (tools/gen_xen_spec_tables.py)" \
     cmp "$OUT/xen_spec_tables.h" firmware/src/xen_spec_tables.h
 $CC -O2 -w -Ifirmware/src -o "$OUT/xen_spec_test" tests/xen_spec_test.c -lm
-run "XEN spectrum: the FFT against a double-precision DFT (sines, two tones, loud, silence), columns, views" "$OUT/xen_spec_test"
+run "XEN spectrum: the 2048-point FFT against a double-precision DFT (sines, two tones, the bass, loud, silence), columns, halves, views" "$OUT/xen_spec_test"
 $CC -O2 -w $I -o "$OUT/regress" tests/regress.c -lm
 run "every engine's renders = tests/golden.txt" "$OUT/regress" tests/golden.txt tests/cpu_baseline.txt
 $CC -O1 -w $I -o "$OUT/ui_test" tests/ui_test.c -lm

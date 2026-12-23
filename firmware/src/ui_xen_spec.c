@@ -2,7 +2,8 @@
 /* FM-1 Xenosynth's HOME SPECTRUM and SPECTROGRAM (docs/XEN.md, "HOME views"): two of the views HOME steps through
  * on HOME (ui_xen.c xen_view_next), drawn in the graph's panel from the scope's signal (fx.c xs_cap: the same audio as
  * the scope, at the full rate, captured only while one of them shows). xen_spec.c analyses it every other UI frame
- * (the scope's pace); this file draws what it keeps.
+ * (the scope's pace), each analysis spread over that frame and the next (xs_begin, xs_end: half the work each);
+ * this file draws what it keeps.
  *   the axis      30 Hz .. 16 kHz on a log scale across the 224 columns (x 8 .. 231, the dissonance graph's), faint
  *                 lines at 100 Hz, 1 kHz and 10 kHz, named under the graph (not in MENU > LARGE's strip)
  *   SPECTRUM      60 dB from the bottom to the top, which follows the level in 6 dB steps (xen_spec.c xs_range; no
@@ -12,7 +13,8 @@
  *                 (C4 R ^ ((note - 60) / EDO) n ^ log2(S)), so the stretched partials line up with the peaks: each
  *                 note's marks on its row of the staircase (ui_xen_notes.c), its fundamental's a bar with its ratio
  *   SPECTROGRAM   the history as a waterfall, the newest row at the top, a row every 4 UI frames (~60 ms, 47 rows:
- *                 ~3 s): 16 levels 4 dB apart on a ramp of the palette's colours (SURF, DIM, THEME, ACCENT; XENO: SURF,
+ *                 ~3 s; the loudest of its two analyses, whose 46 ms windows start ~30 ms apart): 16 levels 4 dB
+ *                 apart on a ramp of the palette's colours (SURF, DIM, THEME, ACCENT; XENO: SURF,
  *                 blue, pink, turquoise, purple between blue and pink). On a XEN
  *                 track with keys held: a bar at each held note's fundamental, with its ratio, as on the SPECTRUM
  * Each view is redrawn only when what it shows moved (a level, a peak, a row, the marks). Integer only. */
@@ -20,6 +22,7 @@
 #define XV_X0 8                                          /* column 0 (XS_W columns: x 8 .. 231) */
 #define XV_ROW_EVERY 2u                                  /* analyses a SPECTROGRAM row */
 #define XV_GAP 8u                                        /* frames without an analysis: the views start again */
+_Static_assert(XS_CAP_N == XS_N, "fx.c's capture ring is the FFT's length");
 
 static struct {
     uint32_t half, last, n;
@@ -82,8 +85,8 @@ static uint32_t xv_fund_labels(xn_label_t *out, int ticks)
     return n;
 }
 
-/* once a frame on HOME: this frame's analysis (every other frame), a SPECTROGRAM row (every XV_ROW_EVERY analyses),
- * and what the view shows, as a signature for graph_signature */
+/* once a frame on HOME: an analysis begun (every other frame) or finished (the frame after), a SPECTROGRAM row (every
+ * XV_ROW_EVERY analyses), and what the view shows, as a signature for graph_signature */
 static uint32_t xv_sig(void)
 {
     uint32_t half = ui.frame / 2u, v = xen_view_cur(), h;
@@ -95,11 +98,11 @@ static uint32_t xv_sig(void)
         xv.half = half - 1u;
     }
     xv.last = ui.frame;
-    if (half != xv.half) {
+    if (half != xv.half) {                               /* (the samples taken now: the capture goes on meanwhile) */
         xv.half = half;
-        xs_analyze(xs_cap, xs_cap_w);
-        if (++xv.n % XV_ROW_EVERY == 0u)
-            xs_row_push();
+        xs_begin(xs_cap, xs_cap_w);
+    } else if (xs_end() && ++xv.n % XV_ROW_EVERY == 0u) {
+        xs_row_push();
     }
     h = 0x58535043u ^ v * 2654435761u;
     h = (h ^ (v == XV_SPEC ? xs_disp_serial() : xs_row_serial())) * 16777619u;

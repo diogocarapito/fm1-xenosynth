@@ -1,15 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Xenosynth HOME SPECTRUM and SPECTROGRAM's analysis (firmware/src/xen_spec.c) on the host, against a
- * double-precision DFT of the same windowed samples:
- *   sines     0, -20, -40 and -60 dBFS at 7 frequencies 100 Hz .. 15 kHz: the loudest bin within +-1 of the tone's,
+/* The Xenosynth HOME SPECTRUM and SPECTROGRAM's analysis (firmware/src/xen_spec.c, 2048 points) on the host, against
+ * a double-precision DFT of the same windowed samples:
+ *   sines     0, -20, -40 and -60 dBFS at 8 frequencies 60 Hz .. 15 kHz: the loudest bin within +-1 of the tone's,
  *             every bin the reference has above -70 dBFS within 1 dB of it; a full-scale sine on a bin reads 0 dBFS
  *   two tones 1 kHz and 4 bins above, both resolved (two peaks, a dip of 6 dB or more between them)
- *   loud      full-scale noise, DC and a square wave: no overflow (the same bins within 1 dB); DC taken off
+ *   the bass  100 Hz and 160 Hz (2.8 bins apart): two peaks with a dip of 6 dB or more, in the bins and in the columns
+ *             of the log axis; a 1024-point DFT of the same (the analysis before 2048) has none, under 3 dB
+ *   loud      full-scale noise, DC and a square wave: no overflow (the same bins within 1 dB); DC taken off (20000 under
+ *             a 1 kHz tone: bin 0 50 dB down; what stays is the tone's own part cycle in the mean)
  *   silence   every bin and column at the floor
  *   columns   a sine lands in its column of the log axis (30 Hz .. 16 kHz), +-1, or within 1/4 bin (the low end, where a
- *             bin spans up to 24 columns)
+ *             bin spans up to 25 columns)
+ *   halves    xs_begin then xs_end (the UI's two frames) the same as xs_analyze; xs_end with nothing begun does nothing
  *   views     the SPECTRUM's release and peak hold, the auto-range, the SPECTROGRAM's rows and its quiet stop
- *   cost      the time an analysis takes here
+ *   cost      the time and (macOS) the instructions an analysis and each half take here; the static RAM
  *   build/host-xen/xen_spec_test */
 #include <math.h>
 #include <stdint.h>
@@ -17,6 +21,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 #define __attribute__(x)                    /* (the .pool section: no Mach-O section names) */
 #define FS 44100
 #include "xen_spec.c"
@@ -27,28 +36,58 @@ static int fails;
 static int16_t sig[XS_N];
 static double ref_db[XS_NB];
 
-/* the reference: the DFT of the samples less their mean (as xen_spec.c: rounded, in integers), times the same Hann
- * window, in dBFS (a full-scale sine on a bin = 0) */
-static void reference(void)
+/* the reference: the n-point DFT (n = XS_N, or 1024 for the analysis before) of the first n samples less their mean
+ * (as xen_spec.c: rounded, in integers), times a Hann window of n, in dBFS (a full-scale sine on a bin = 0), into db
+ * (n / 2 + 1 bins) */
+static void reference_n(uint32_t len, double *db)
 {
-    double full = 32767.0 * XS_N / 4.0;
-    uint32_t k, n;
+    static double cs[XS_N], sn[XS_N];
+    double full = 32767.0 * len / 4.0;
+    uint32_t k, n, bits = 0;
     int32_t dc = 0;
-    for (n = 0; n < XS_N; n++)
+    while ((1u << bits) < len)
+        bits++;
+    for (n = 0; n < len; n++) {
+        cs[n] = cos(2 * M_PI * n / len);
+        sn[n] = sin(2 * M_PI * n / len);
         dc += sig[n];
-    dc = (dc + (int32_t)XS_N / 2) >> 10;
-    for (k = 0; k < XS_NB; k++) {
+    }
+    dc = (dc + (int32_t)len / 2) >> bits;
+    for (k = 0; k <= len / 2u; k++) {
         double re = 0, im = 0, p;
-        for (n = 0; n < XS_N; n++) {
-            double w = 0.5 - 0.5 * cos(2 * M_PI * n / XS_N), a = 2 * M_PI * (double)k * n / XS_N;
+        for (n = 0; n < len; n++) {
+            double w = 0.5 - 0.5 * cs[n];
             int32_t s = sig[n] - dc;
             s = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
-            re += s * w * cos(a);
-            im -= s * w * sin(a);
+            re += s * w * cs[(k * n) % len];
+            im -= s * w * sn[(k * n) % len];
         }
         p = (re * re + im * im) / (full * full);
-        ref_db[k] = p > 0 ? 10 * log10(p) : -200;
+        db[k] = p > 0 ? 10 * log10(p) : -200;
     }
+}
+static void reference(void) { reference_n(XS_N, ref_db); }
+
+/* the dip between two peaks near b1 < b2 in v (dB; bins or columns), each the loudest within +-r of it: the lower
+ * peak less the lowest value strictly between the two (0: no value between them) */
+static double dip_between(const double *v, int b1, int b2, int r)
+{
+    double lo = 1e9;
+    int k, m1 = b1 - r, m2 = b2 - r;
+    for (k = b1 - r; k <= b1 + r; k++) if (v[k] > v[m1]) m1 = k;
+    for (k = b2 - r; k <= b2 + r; k++) if (v[k] > v[m2]) m2 = k;
+    for (k = m1 + 1; k < m2; k++) if (v[k] < lo) lo = v[k];
+    return m2 - m1 < 2 ? 0 : (v[m1] < v[m2] ? v[m1] : v[m2]) - lo;
+}
+
+static uint64_t instr_now(void)                   /* the instructions this process ran (macOS; 0 elsewhere) */
+{
+#ifdef __APPLE__
+    struct rusage_info_v4 ri;
+    if (!proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&ri))
+        return ri.ri_instructions;
+#endif
+    return 0;
 }
 
 static void tone(double f, double amp, int add)
@@ -96,7 +135,7 @@ static int loudest_col(void)
 
 int main(void)
 {
-    static const double F[] = {100, 440, 1000, 2756.25, 5000, 12345, 15000}, DB[] = {0, -20, -40, -60};
+    static const double F[] = {60, 100, 440, 1000, 2756.25, 5000, 12345, 15000}, DB[] = {0, -20, -40, -60};
     uint32_t i, j, k, rng = 12345;
     double worst = 0, d;
     xs_reset();
@@ -116,7 +155,8 @@ int main(void)
             if (d > worst)
                 worst = d;
         }
-    printf("xen_spec_test: 28 sines: the bins above -70 dBFS within %.3f dB of the double-precision DFT\n", worst);
+    printf("xen_spec_test: %u sines (%u points): the bins above -70 dBFS within %.3f dB of the double-precision DFT\n",
+           (unsigned)(sizeof F / sizeof F[0] * sizeof DB / sizeof DB[0]), XS_N, worst);
     tone(64.0 * FS / XS_N, 32767, 0);             /* on bin 64 */
     xs_analyze(sig, 0);
     CHECK(abs(xs_bin_db(64)) <= 2, "full-scale sine on bin 64: %.2f dBFS, not 0", xs_bin_db(64) / 16.0);
@@ -139,6 +179,29 @@ int main(void)
         printf("xen_spec_test: 1000 Hz + %.0f Hz: peaks %.1f %.1f dBFS, %.1f dB between\n", f2, p1 / 16.0, p2 / 16.0, dip / 16.0);
     }
 
+    /* the bass: 100 Hz and 160 Hz, 2.8 bins apart here, 1.4 at 1024 points */
+    {
+        static double v[XS_NB], old[XS_NB / 2u + 1u], col[XS_W];
+        double f1 = 100, f2 = 160, dbin, dold, dcol;
+        int c1 = (int)lrint((XS_W - 1) * log2(f1 / 30.0) / log2(16000.0 / 30.0));
+        int c2 = (int)lrint((XS_W - 1) * log2(f2 / 30.0) / log2(16000.0 / 30.0));
+        tone(f1, 32767 * 0.3, 0);
+        tone(f2, 32767 * 0.3, 1);
+        d = compare(-70);
+        for (k = 0; k < XS_NB; k++) v[k] = xs_bin_db(k) / 16.0;
+        for (i = 0; i < (uint32_t)XS_W; i++) col[i] = xs_col_db((int)i) / 16.0;
+        dbin = dip_between(v, (int)lrint(f1 * XS_N / FS), (int)lrint(f2 * XS_N / FS), 1);
+        dcol = dip_between(col, c1, c2, 3);
+        reference_n(1024u, old);
+        dold = dip_between(old, (int)lrint(f1 * 1024 / FS), (int)lrint(f2 * 1024 / FS), 1);
+        CHECK(d <= 1.0, "the bass: %.2f dB off the reference", d);
+        CHECK(dbin >= 6, "the bass: 100 Hz and 160 Hz not resolved in the bins (a dip of %.1f dB)", dbin);
+        CHECK(dcol >= 6, "the bass: 100 Hz and 160 Hz not resolved in the columns %d .. %d (a dip of %.1f dB)", c1, c2, dcol);
+        CHECK(dold < 3, "the bass: a 1024-point DFT resolves them too (a dip of %.1f dB): the test proves nothing", dold);
+        printf("xen_spec_test: 100 Hz + 160 Hz: a dip of %.1f dB in the bins, %.1f dB in columns %d .. %d (1024 points: %.1f dB)\n",
+               dbin, dcol, c1, c2, dold);
+    }
+
     /* loud: no overflow */
     for (i = 0; i < XS_N; i++) {
         rng = rng * 1664525u + 1013904223u;
@@ -155,7 +218,7 @@ int main(void)
     for (i = 0; i < XS_N; i++)
         sig[i] = (int16_t)(20000 + lrint(3000 * sin(2 * M_PI * 1000.0 * i / FS)));
     d = compare(-70);
-    CHECK(d <= 1.0 && xs_bin_db(0) < -60 * 16, "DC + a 1 kHz tone: %.2f dB off, bin 0 %.1f dBFS", d, xs_bin_db(0) / 16.0);
+    CHECK(d <= 1.0 && xs_bin_db(0) < -50 * 16, "DC + a 1 kHz tone: %.2f dB off, bin 0 %.1f dBFS", d, xs_bin_db(0) / 16.0);
     for (i = 0; i < XS_N; i++)
         sig[i] = (int16_t)((i / 16u) & 1u ? -32768 : 32767);
     d = compare(-70);
@@ -181,7 +244,7 @@ int main(void)
             xs_analyze(sig, 0);
             got = loudest_col();
             fx = 30.0 * pow(16000.0 / 30.0, got / (XS_W - 1.0));
-            off = fabs(fx - CF[i]) * XS_N / FS;            /* (in bins: the low end has ~24 columns a bin) */
+            off = fabs(fx - CF[i]) * XS_N / FS;            /* (in bins: the low end has ~25 columns a bin) */
             CHECK(fabs(got - want) <= 1 || off <= 0.25, "column of %.0f Hz: %d (%.0f Hz, %.2f bins off), the axis puts it at %.1f",
                   CF[i], got, fx, off, want);
             printf("xen_spec_test: %5.0f Hz in column %3d (%.1f), %.2f bins off\n", CF[i], got, want, off);
@@ -200,6 +263,25 @@ int main(void)
         xs_analyze(ring, 300);
         for (i = 0, j = 0; i < (uint32_t)XS_W; i++) j += col0[i] != xs_col_db((int)i);
         CHECK(j == 0, "the ring read from index 300: %u columns differ", j);
+    }
+
+    /* the two halves (the UI's two frames) as one analysis; xs_end with nothing begun does nothing */
+    {
+        int16_t col0[XS_W];
+        uint32_t s0;
+        tone(311, 12000, 0);
+        tone(4321, 3000, 1);
+        xs_reset();
+        xs_analyze(sig, 0);
+        for (i = 0; i < (uint32_t)XS_W; i++) col0[i] = (int16_t)xs_col_db((int)i);
+        xs_reset();
+        CHECK(xs_end() == 0 && xs_col_db(40) == XS_DB_FLOOR, "halves: xs_end with nothing begun");
+        xs_begin(sig, 0);
+        s0 = xs_disp_serial();
+        CHECK(xs_col_db(40) == XS_DB_FLOOR && xs_disp_serial() == s0, "halves: xs_begin shows nothing yet");
+        CHECK(xs_end() == 1 && xs_end() == 0, "halves: xs_end finishes once");
+        for (i = 0, j = 0; i < (uint32_t)XS_W; i++) j += col0[i] != xs_col_db((int)i);
+        CHECK(j == 0 && xs_disp_serial() != s0, "halves: %u columns differ from xs_analyze", j);
     }
 
     /* the SPECTRUM: attack at once, release XS_RELEASE an analysis, peaks held XS_HOLD analyses */
@@ -273,12 +355,23 @@ int main(void)
     {
         clock_t t0;
         double us;
+        uint64_t n0, n1, n2;
         uint32_t reps = 4000;
         tone(440, 10000, 0);
         t0 = clock();
         for (i = 0; i < reps; i++) xs_analyze(sig, i);
         us = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e6 / reps;
-        printf("xen_spec_test: an analysis (window, FFT 1024, levels, 224 columns, smoothing) %.1f us here\n", us);
+        n0 = instr_now();
+        for (i = 0; i < reps; i++) xs_begin(sig, i);
+        n1 = instr_now();
+        for (i = 0; i < reps; i++) { xs.pend = 1; xs_end(); }
+        n2 = instr_now();
+        printf("xen_spec_test: an analysis (window, FFT %u, levels, %d columns, smoothing) %.1f us here", XS_N, XS_W, us);
+        if (n2 > n0)
+            printf(", %.0f instructions: xs_begin %.0f, xs_end %.0f", (double)(n2 - n0) / reps, (double)(n1 - n0) / reps,
+                   (double)(n2 - n1) / reps);
+        printf("\nxen_spec_test: static RAM %u B (the analysis and the views' history) + the capture ring %u B\n",
+               (unsigned)sizeof xs, (unsigned)(XS_N * sizeof(int16_t)));
     }
     printf(fails ? "xen_spec_test: %d FAILED\n" : "xen_spec_test: all ok\n", fails);
     return fails ? 1 : 0;

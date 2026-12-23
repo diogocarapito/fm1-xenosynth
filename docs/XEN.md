@@ -109,17 +109,27 @@ TRACKS on, HOME keeps Felucca's HOME, MIXER, CLOCK round (no view to step).
     the host. MENU > LARGE's strip: the bars only.
 - **Signal**: the scope's (MENU > DISPLAY > SCOPE: OUT or MIX), at the full
   rate. While SPECTRUM or SPECTROGRAM shows, the audio side stores every
-  sample in a 1024-sample ring (`fx.c` `xs_cap`: one store a sample, nothing
+  sample in a 2048-sample ring (`fx.c` `xs_cap`: one store a sample, nothing
   else, and nothing at all while another view shows).
 - **Analysis**, every other UI frame (the scope's pace): the ring's mean taken
-  off, a Hann window, a 1024-point real FFT (a 512-point complex one and the
-  split; bins 43 Hz apart), the bins' power in dB from a log2 table, all in
-  integers with 32-bit products only (`bsp/docs/CPU.md`). Within 0.1 dB of a
-  double-precision DFT above −70 dBFS (`tests/xen_spec_test.c`).
+  off, a Hann window, a 2048-point real FFT (a 1024-point complex one and the
+  split; 46 ms, bins 21.5 Hz apart), the bins' power in dB from a log2 table,
+  all in integers with 32-bit products only (`bsp/docs/CPU.md`). Within
+  0.15 dB of a double-precision DFT above −70 dBFS (`tests/xen_spec_test.c`).
+  Two equal tones resolve (a dip of 6 dB or more between them) from about
+  2.8 bins apart, ~60 Hz: 100 Hz and 160 Hz show as two peaks, which 1024
+  points merged into one. Each analysis is spread over two frames: the
+  window and the first 9 of the FFT's 10 stages in one (`xs_begin`), the
+  last stage, the split, the columns and the views in the next (`xs_end`),
+  the frame that also redraws. The analyses start ~30 ms apart, so their
+  46 ms windows overlap by about a third.
 - **Axis**: 30 Hz to 16 kHz, log scale, on the dissonance graph's 224 columns;
-  faint lines at 100 Hz, 1 kHz, 10 kHz, named under the graph. A column reads
-  the parabola through the bins around it at the low end (bins wider than
-  columns), the loudest bin inside it higher up.
+  faint lines at 100 Hz, 1 kHz, 10 kHz, named under the graph. Below ~750 Hz
+  bins are wider than columns (up to 25 columns a bin at 30 Hz): a column
+  reads the parabola through three bins centred on the louder of the two bins
+  either side of it, so a tone between bins peaks where it is and the curve
+  has no step at a bin's edge. Higher up a column takes the loudest bin
+  inside it.
 - **Range**: 60 dB from the bottom to the top. The top follows the level as the
   scope auto-scales: 3 dB over the loudest column, in 6 dB steps, up at once,
   down a step after ~2 s with everything 9 dB under it, never under −24 dBFS.
@@ -130,7 +140,8 @@ TRACKS on, HOME keeps Felucca's HOME, MIXER, CLOCK round (no view to step).
   so the stretched partials line up with the peaks: each note's marks on its
   row of the staircase below, its fundamental a bar with its ratio.
 - **SPECTROGRAM**: a waterfall, the newest row at the top, a row every 4 UI
-  frames (~60 ms; the loudest of its two analyses), 47 rows of 2 px (~3 s).
+  frames (~60 ms; the loudest of its two analyses, as with 1024 points: the
+  same rate), 47 rows of 2 px (~3 s).
   16 levels 4 dB apart on a ramp of the palette's colours: SURF → DIM → THEME
   → ACCENT, so it follows every palette (XENO: its own ramp, below). On a XEN track with keys held, a
   bar at each held note's fundamental with its ratio, as below.
@@ -168,11 +179,15 @@ TRACKS on, HOME keeps Felucca's HOME, MIXER, CLOCK round (no view to step).
     comparisons in the redraw; 6 B of `.bss`.
 - **Redraws**: only when a level, a peak, the range, a row or the held notes move;
   in silence the views settle and stop redrawing.
-- **Cost**: ~12 µs an analysis on an Apple M-series host (`xen_spec_test`),
-  an estimated 0.6–1.5 ms on the FM-1's 360 MHz core, every other frame; the
-  panel's redraw ~50–60 µs on the host, like the piano roll's (to measure on
-  the FM-1, milestone 4). RAM: 14 244 B in `.pool` (the
-  ring 2 KiB, the analysis and the views' history 12 196 B), ~24 B in `.bss`.
+- **Cost**: ~21 µs and ~340 000 instructions an analysis on an Apple
+  M-series host (`xen_spec_test`: `xs_begin` ~195 000, `xs_end` ~145 000), an
+  estimated 1.1–2.8 ms on the FM-1's 360 MHz core (1.2–3 cycles a host
+  instruction), so 0.65–1.6 ms in the frame with `xs_begin` and 0.5–1.2 ms in
+  the one with `xs_end`; the panel's redraw ~50–60 µs on the host, like the
+  piano roll's (to measure on the FM-1, milestone 4). RAM: 19 360 B in
+  `.pool` (the ring 4 KiB, the analysis and the views' history 15 264 B: the
+  bins' levels are written over the FFT's own buffer), ~24 B in `.bss`; was
+  14 244 B with 1024 points.
 
 ## The dissonance graph (HOME)
 

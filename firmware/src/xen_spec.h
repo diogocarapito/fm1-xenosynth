@@ -7,6 +7,9 @@
  *     xs_analyze(ring, w)         the XS_N samples of ring (a power-of-two ring of XS_N, w its write index: the oldest
  *                                 sample) windowed (Hann), a real FFT, every bin's level, every column's; then the
  *                                 SPECTRUM's smoothed levels and peaks, and the SPECTROGRAM row being gathered
+ *     xs_begin(ring, w), xs_end() the same in two halves, for two UI frames: xs_begin takes the samples (the window)
+ *                                 and does the first half; xs_end the rest, 1 if there was a begun one to finish.
+ *                                 Between them the bins (xs_bin_db) are not valid; the columns and views are the last
  *     xs_row_push()               the gathered row into the SPECTROGRAM's history (its newest row)
  *     xs_reset()                  everything back to silence (a view entered again after a while)
  *     xs_bin_db(k), xs_col_db(x)  this analysis: bin k (0 .. XS_N / 2), column x, in dBFS Q4 (1/16 dB)
@@ -19,7 +22,7 @@
 #define XEN_SPEC_H
 #include <stdint.h>
 
-#define XS_N 1024u                      /* the real FFT's length: 23 ms at 44.1 kHz, bins 43 Hz apart */
+#define XS_N 2048u                      /* the real FFT's length: 46 ms at 44.1 kHz, bins 21.5 Hz apart */
 #define XS_NB (XS_N / 2u + 1u)          /* bins 0 .. N / 2 */
 #define XS_W 224                        /* columns, the dissonance graph's (x 8 .. 231) */
 #define XS_ROWS 47                      /* the SPECTROGRAM's history: rows of 4-bit levels */
@@ -29,6 +32,8 @@
 #define XS_LEVELS 16                    /* SPECTROGRAM levels: 0 under the range, 15 at the top, 4 dB apart */
 
 static void xs_analyze(const int16_t *ring, uint32_t w);
+static void xs_begin(const int16_t *ring, uint32_t w);
+static int xs_end(void);
 static void xs_row_push(void);
 static void xs_reset(void);
 static int xs_bin_db(uint32_t k);

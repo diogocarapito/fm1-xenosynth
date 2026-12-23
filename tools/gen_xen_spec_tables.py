@@ -4,12 +4,12 @@
 # firmware/src/xen_spec_tables.h. Committed like xen_diss_tables.h, so a build needs no Python for it;
 # tools/xen/test.sh regenerates it into build/ and fails when the committed copy is stale.
 #   tools/gen_xen_spec_tables.py [OUT]
-# XS_SIN[k]      sin(2 pi k / 1024) for k = 0..256 (a quarter wave), Q15 (32768 = 1): the FFT's twiddles and the Hann
+# XS_SIN[k]      sin(2 pi k / 2048) for k = 0..512 (a quarter wave), Q15 (32768 = 1): the FFT's twiddles and the Hann
 #                window (w = (1 - cos) / 2) both come from it
 # XS_LOG2[f]     log2(1 + f / 256) for f = 0..255, Q12: a power's log from its leading bits
 # XS_COL_B6[x]   screen column x's frequency as a bin number, Q6: the 224 columns spread 30 Hz .. 16 kHz on a log scale
 # XS_COL_LO/HI   the whole bins between column x's edges (the geometric midpoints to its neighbours); none (LO > HI)
-#                where bins are wider than columns: there the column reads the parabola through the bins around XS_COL_B6
+#                where bins are wider than columns: there the column reads a parabola through the bins around XS_COL_B6
 # XS_RAMP[l]     the spectrogram's 16 levels as blends of four palette colours (from, to, percent): SURF DIM THEME ACCENT
 # XS_* defines   the sample rate it was made for, the 0 dBFS reference, the dB scale, the grid lines' columns,
 #                the log-frequency axis in octaves (the XEN partial markers)
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 FS = 44100           # Felucca's rate (build/gen/felucca_tables.h FS); xen_spec.c refuses another
-N = 1024             # the real FFT: 512 complex points
+N = 2048             # the real FFT: 1024 complex points (bins 21.5 Hz apart)
 W = 224              # columns, x 8 .. 231 as the dissonance graph
 F_LO, F_HI = 30.0, 16000.0
 GRID = (100, 1000, 10000)
@@ -44,10 +44,11 @@ def main():
         b6.append(round(f * N / FS * 64))
         lo.append(math.ceil(fl * N / FS))
         hi.append(math.floor(fh * N / FS))
-    assert max(b6) < 65536 and max(hi) < N // 2
+    # (xen_spec.c keeps bin k < N / 2 in z[2 k] and reads up to two bins above a column's: all under N / 2)
+    assert max(b6) < 65536 and max(hi) < N // 2 and max(b6) // 64 + 2 < N // 2
     # 0 dBFS: a full-scale sine (32767) on a bin. xen_spec.c windows into Q23 (x w >> 7, w Q15), so the window's
-    # coherent gain 1/2 and the real sine's 1/2 give |X| = 32767 x N/4 x 2^8, then 9 stages each halve it.
-    ref = 32767 * N / 4 * 2 ** 8 / 2 ** 9
+    # coherent gain 1/2 and the real sine's 1/2 give |X| = 32767 x N/4 x 2^8, then the log2(N / 2) stages each halve it.
+    ref = 32767 * N / 4 * 2 ** 8 / (N // 2)
     ref_log2_q12 = round(math.log2(ref * ref) * 4096)
     db_k = round(10 * math.log10(2) * 16 / 4096 * 2 ** 18)        # log2 Q12 -> dB Q4: (d x DB_K) >> 18
     grid = [round((W - 1) * math.log2(g / F_LO) / math.log2(F_HI / F_LO)) for g in GRID]
@@ -65,6 +66,7 @@ def main():
 #ifndef XEN_SPEC_TABLES_H
 #define XEN_SPEC_TABLES_H
 #define XS_TABLES_FS {FS}                  /* the sample rate the column map is for */
+#define XS_TABLES_N {N}                   /* the FFT length the twiddles and the column map are for */
 #define XS_REF_LOG2_Q12 {ref_log2_q12}u       /* log2 of a full-scale sine's bin power, Q12: 0 dBFS */
 #define XS_DB_K {db_k}                      /* log2 Q12 -> dB Q4: (d x XS_DB_K) >> 18 */
 #define XS_GRID_100 {grid[0]}                   /* the columns of 100 Hz, 1 kHz, 10 kHz */

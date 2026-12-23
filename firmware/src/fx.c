@@ -956,8 +956,10 @@ static uint32_t scope_w;
 static volatile uint8_t scope_mix;
 #if FELUCCA_XENOSYNTH
 /* FM-1 Xenosynth's HOME SPECTRUM and SPECTROGRAM (ui_xen_spec.c): the scope's signal at the full rate, only while one
- * of them shows (xs_cap_on, set by the UI); the ring in the pool, as the engines' memory the audio side also writes */
-static int16_t xs_cap[1024] __attribute__((section(".pool")));
+ * of them shows (xs_cap_on, set by the UI); the ring in the pool, as the engines' memory the audio side also writes.
+ * Its length is the FFT's (xen_spec.h XS_N, checked in ui_xen_spec.c) */
+#define XS_CAP_N 2048u
+static int16_t xs_cap[XS_CAP_N] __attribute__((section(".pool")));
 static uint32_t xs_cap_w;
 static volatile uint8_t xs_cap_on;
 #endif
@@ -969,7 +971,7 @@ static __attribute__((noinline)) void scope_take_mix(uint32_t n)
 #if FELUCCA_XENOSYNTH
     if (xs_cap_on)
         for (i = 0; i < n; i++)
-            xs_cap[xs_cap_w++ & 1023u] = (int16_t)clamp(mix_l[i] + wet[i], -32767, 32767);
+            xs_cap[xs_cap_w++ & (XS_CAP_N - 1u)] = (int16_t)clamp(mix_l[i] + wet[i], -32767, 32767);
 #endif
 }
 
