@@ -105,6 +105,38 @@ static int32_t xen_track_partials(const int16_t *p, uint16_t *lvl, int32_t *c16)
     return xen_ratio_c16(p[P_E1]);
 }
 
+static void xen_track_atten(const int16_t *p, uint32_t *att)
+{
+    uint32_t k, p20 = (uint32_t)clamp(p[P_E4], 0, XEN_TILT_MAX);
+    for (k = 0; k < XEN_NP; k++)
+        att[k] = p20 * XEN_LOG2N_Q16[k + 1] / 20u;                  /* (xen_spectrum's tx) */
+}
+
+static int xen_voice_atten(const track_t *t, uint32_t note, uint32_t *att)
+{
+    const xen_v_t *x;
+    uint32_t k, j, pick = NVOICE;
+    for (j = 0; j < NVOICE; j++) {                                  /* the note's voice; else the lowest held */
+        const voice_t *v = &t->v[j];
+        if (!v->active || !v->gate)
+            continue;
+        if (v->note == note) {
+            pick = j;
+            break;
+        }
+        if (pick == NVOICE || v->note < t->v[pick].note)
+            pick = j;
+    }
+    if (pick == NVOICE)
+        return 0;
+    x = &xen_of(t)->v[pick];
+    for (k = 0; k < XEN_NP; k++) {
+        uint32_t a = x->tx[k] + (x->dexp[k] >> 8);                  /* (xen_render's attenuation) */
+        att[k] = k >= x->n || a > XEN_ATT_OFF ? XEN_ATT_OFF : a;
+    }
+    return 1;
+}
+
 /* partials, pitches and levels of voice v from the part's values; restart = the overtone decay from the start */
 static void xen_setup(const track_t *t, const voice_t *v, xen_v_t *x, int restart)
 {

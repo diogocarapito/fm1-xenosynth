@@ -10133,6 +10133,183 @@ static int rb_views(uint32_t *nlab, uint32_t *forced)
         }
     return 0;
 }
+/* HOME's OVERTONES (ui_xen_ovt.c) on the panel: every label in the plot and on its row, its box clear of the other
+ * labels, of every other bar (and leader) with a pixel to spare, its own leader clear of the other labels; the bars
+ * rising left to right from XO_XL to XO_XR. 0 = all well */
+static int xo_check(void)
+{
+    xo_lay_t L;
+    uint32_t i, j;
+    xo_layout(&L, H_GRAPH);
+    if (xo.x[0] != XO_XL || xo.x[XEN_NP - 1] != XO_XR)
+        return 1;
+    for (i = 1; i < XEN_NP; i++)
+        if (xo.x[i] <= xo.x[i - 1])
+            return 2;
+    for (i = 0; i < xo.nlab; i++) {
+        const xo_label_t *a = &xo.lab[i];
+        int32_t ay = a->row * XO_RP, b[4], w;
+        text_ink(&AF_S, a->t1, b);
+        w = b[2] - b[0];
+        if (a->row >= XO_ROWS || a->x0 < XO_X0 || a->x1 > XO_X0 + XO_W || ay + XO_LH > L.bot || a->x1 - a->x0 < w + 2)
+            return 3;
+        if (a->left ? a->x1 != xo.x[a->k] - 1 : a->x0 != xo.x[a->k] + 2)
+            return 4;                             /* (a free pixel from its bar's edge, either side) */
+        for (j = 0; j < xo.nlab; j++) {
+            const xo_label_t *o = &xo.lab[j];
+            int32_t oy = o->row * XO_RP;
+            if (j != i && xo_meet(a->x0, a->x1, ay, ay + XO_LH, o->x0, o->x1, oy, oy + XO_LH))
+                return 5;
+            if (j != i && xo.y0[a->k] > ay && xo_meet(xo.x[a->k] - 1, xo.x[a->k] + 2, ay, xo.y0[a->k], o->x0 - 1, o->x1 + 1, oy, oy + XO_LH))
+                return 6;                         /* (its leader through another label) */
+        }
+        for (j = 0; j < XEN_NP; j++) {
+            int32_t top = xo.y0[j];
+            uint32_t m;
+            for (m = 0; m < xo.nlab; m++)         /* (a bar's leader up to its label's row) */
+                if (xo.lab[m].k == j && xo.lab[m].row * XO_RP < top)
+                    top = xo.lab[m].row * XO_RP;
+            if (j != a->k && xo_meet(a->x0 - 1, a->x1 + 1, ay, ay + XO_LH, xo.x[j] - 1, xo.x[j] + 2, top, L.bot))
+                return 7;
+        }
+        if (i && a->k <= xo.lab[i - 1].k)
+            return 8;
+    }
+    return 0;
+}
+/* the label of partial k (0: none) */
+static const xo_label_t *xo_label_of(uint32_t k)
+{
+    uint32_t i;
+    for (i = 0; i < xo.nlab; i++)
+        if (xo.lab[i].k == k)
+            return &xo.lab[i];
+    return 0;
+}
+static int xo_label_is(uint32_t k, const char *t1, const char *t2)
+{
+    const xo_label_t *l = xo_label_of(k);
+    char b[6];
+    if (!l)
+        return 0;
+    xo_amp_text(b, xo.amp[k]);
+    return str_eq(l->t1, t1) && str_eq(b, t2);
+}
+static int test_xen_overtones(void)
+{
+    static const char *const AMP_T[7] = {"1", ".5", ".33", ".06", ".1", "0", ".07"};
+    static const uint8_t AMP_V[7] = {100, 50, 33, 6, 10, 0, 7};
+    int bad = 0, ok = 1, why = 0;
+    track_t keep = *TSEL;
+    uint32_t pr, k, sig, step, playing = song.playing, view = xen_view;
+    char b[6];
+    xen_view = XV_OVT;
+    song.playing = 0;                             /* (no steps playing over the key held below) */
+    for (k = 0; k < 7u; k++) {
+        xo_amp_text(b, AMP_V[k]);
+        ok &= str_eq(b, AMP_T[k]);
+    }
+    ok &= xo_amp(0) == 100u && xo_amp(65536) == 50u && xo_amp(XO_FLOOR) == 0u && xo_amp(XEN_ATT_OFF) == 0u;
+    bad += check("OVERTONES: amplitude ratios in hundredths, no leading 0 (1 .5 .33 .06, under .005: 0)", ok);
+
+    memset(kb_chn, 0, sizeof kb_chn);
+    apply_preset_to(TSEL, 0);                     /* HARMONIC 12 */
+    frame();
+    ok = xo_on() && !xo.live && xo_check() == 0;
+    ok &= xo_label_is(0, "1", "1") && xo_label_is(1, "2", ".5") && xo_label_is(2, "3", ".33") && xo_label_is(3, "4", ".25");
+    ok &= xo.y0[0] == 6 && xo.y[1] == xo.y0[1] && xo.y0[1] > xo.y0[0] && xo.y0[3] > xo.y0[1];
+    {   /* the lines: 1 2 4 8 16, at their partials */
+        static const char *const G[5] = {"1", "2", "4", "8", "16"};
+        ok &= xo.ng == 5u;
+        for (k = 0; k < 5u && ok; k++)
+            ok &= str_eq(XO_GRID[xo.gi[k]].t, G[k]) && xo.gx[k] == xo.x[(1u << k) - 1u];
+    }
+    bad += check("  HARMONIC 12: bars 12 .. 225 rising, 1/1 2/.5 3/.33 4/.25, lines 1 2 4 8 16 on partials 1 2 4 8 16", ok);
+    apply_preset_to(TSEL, 4);                     /* 19 BELL: S 2.351 */
+    frame();
+    ok = xo_check() == 0 && xo_label_of(1) && str_eq(xo_label_of(1)->t1, "2.35") && xo_label_is(0, "1", "1");
+    bad += check("  19 BELL: the 2nd partial reads 2.35", ok);
+
+    ok = 1;                                       /* every preset, S at its ends, tilt at its ends: no overlap */
+    for (pr = 0; pr < 8u * 6u && ok; pr++) {
+        apply_preset_to(TSEL, pr % 8u);
+        if (pr / 8u == 1u || pr / 8u == 2u) {
+            TSEL->p[P_E2] = pr / 8u == 1u ? XEN_RATIO_MIN : XEN_RATIO_MAX;
+            TSEL->p[P_E6] = 0;
+        }
+        if (pr / 8u == 3u) TSEL->p[P_E4] = 0;
+        if (pr / 8u == 4u) TSEL->p[P_E4] = XEN_TILT_MAX;
+        if (pr / 8u == 5u) TSEL->p[P_E2] = (int16_t)(XEN_RATIO_MIN + (int32_t)(pr * 37u) % (XEN_RATIO_MAX - XEN_RATIO_MIN));
+        frame();
+        why = xo_check();
+        ok = why == 0 && xo_label_of(0) != 0 && xo.ng >= 2u;
+        if (!ok) printf("    %s (set %u): %d\n", XEN_PRESETS[pr % 8u].name, pr / 8u, why);
+    }
+    for (k = (uint32_t)XEN_RATIO_MIN; ok && (int32_t)k <= XEN_RATIO_MAX; k++) {   /* every S: the lines inside, apart */
+        uint32_t i;
+        apply_preset_to(TSEL, 0);
+        TSEL->p[P_E2] = (int16_t)(int32_t)k;
+        frame();
+        ok = xo_check() == 0 && xo.ng >= 2u && xo.gx[0] == XO_XL && xo.gx[xo.ng - 1u] <= XO_XR;
+        for (i = 1; i < xo.ng; i++)
+            ok &= xo.gx[i] - xo.gx[i - 1u] >= 26;
+    }
+    bad += check("  every preset, S 1.10 .. 4.00, tilt 0 and 4: labels never meet, nor other bars; lines 26 px apart", ok);
+
+    apply_preset_to(TSEL, 0);
+    TSEL->p[P_E2] = XEN_RATIO_MIN;
+    frame();
+    ok = xo.ng == 5u && str_eq(XO_GRID[xo.gi[1]].t, "1.1") && xo_label_of(1) && str_eq(xo_label_of(1)->t1, "1.1");
+    TSEL->p[P_E2] = XEN_RATIO_MAX;
+    frame();
+    ok &= xo.ng == 9u && str_eq(XO_GRID[xo.gi[8]].t, "256") && xo.gx[8] == XO_XR && xo_label_of(1) &&
+          str_eq(xo_label_of(1)->t1, "4");
+    bad += check("  S 1.10: lines 1 1.1 .. 1.4, the 2nd reads 1.1; S 4.00: 1 2 4 .. 256, the 2nd reads 4", ok);
+
+    {   /* live: C4 held on HARMONIC 12 with DECAY: the bars fall, the fundamental stays; at most every 4 frames */
+        int32_t o[2u * CTL];
+        uint32_t b0, i, y1[XEN_NP];
+        apply_preset_to(TSEL, 0);
+        TSEL->p[P_E3] = 80;
+        frame();
+        ok = !xo.live;
+        for (b0 = 0; b0 < 256u && (b0 < 8u || TSEL->xf_on || TSEL->eng_req != TSEL->engine); b0++)
+            mix_block(o, CTL);                    /* (the sound's load done: its fade, a pending panic) */
+        key_down(7);                              /* (a key of the track: its voice, kb_chord its note) */
+        ok &= kb_chn[7] == 1u && kb_trk[7] == 0u;
+        for (b0 = 0; b0 < 40u; b0++)
+            mix_block(o, CTL);
+        frame();
+        ok &= xo.live && xo.att[0] == 0u && xo.att[1] > xo.att0[1] && xo.y[1] >= xo.y0[1] && xo.amp[0] == 100u;
+        for (i = 0; i < XEN_NP; i++)
+            y1[i] = (uint32_t)xo.y[i];
+        for (b0 = 0; b0 < 3000u; b0++)           /* (~4 s) */
+            mix_block(o, CTL);
+        sig = ui.graph_sig;
+        step = xo.read;
+        frame();
+        ok &= xo.read == step || ui.frame - step >= XO_EVERY;
+        frames(80);
+        ok &= xo.live && xo.att[0] == 0u && xo.y[0] == xo.y0[0] && xo.amp[0] == 100u && ui.graph_sig != sig;
+        for (i = 1; i < XEN_NP; i++)
+            ok &= (uint32_t)xo.y[i] >= y1[i] && xo.att[i] > xo.att0[i];
+        ok &= xo.y[15] > (int16_t)y1[15] && xo.amp[1] < 50u && xo_check() == 0;
+        if (!ok) printf("    live: att1 %u (start %u), y15 %d (was %u), amp1 %u\n", xo.att[1], xo.att0[1], xo.y[15], y1[15], xo.amp[1]);
+        bad += check("  live (a key held, DECAY 80): the partials fall below their start, the fundamental stays at 0 dB", ok);
+        key_up(7);
+        frame();
+        ok = !xo.live && xo.y[1] == xo.y0[1] && xo.amp[1] == 50u;
+        sig = ui.graph_sig;
+        frames(160);
+        ok &= ui.graph_sig == sig;
+        bad += check("  key up: the starting levels again; then no redraws", ok);
+    }
+    *TSEL = keep;
+    song.playing = (uint8_t)playing;
+    xen_view = (uint8_t)view;
+    frame();
+    return bad;
+}
 static int test_xen_ratio_bars(void)
 {
     static const int32_t CEG[3] = {60, 64, 67}, ORDER[3] = {67, 60, 64};
@@ -10416,14 +10593,19 @@ static int test_xenosynth(void)
     frames(100);
     ok = xen_view_cur() == XV_DISS && xen_graph_on() && !xv_on() && !xs_cap_on;
     press(B_HOME);
-    ok &= ui.home && xen_view_cur() == XV_SCOPE && !xen_graph_on() && !xv_on() && msg_is("SCOPE") && xen_home_pg == 0u;
+    ok &= ui.home && xen_view_cur() == XV_OVT && xo_on() && !xen_graph_on() && !xv_on() && msg_is("OVERTONES") &&
+          !xs_cap_on && xen_home_pg == 0u;
+    press(B_HOME);
+    ok &= ui.home && xen_view_cur() == XV_SCOPE && !xen_graph_on() && !xv_on() && !xo_on() && msg_is("SCOPE");
     press(B_HOME);
     ok &= ui.home && xen_view_cur() == XV_SPEC && xv_on() && msg_is("SPECTRUM") && xs_cap_on;
     press(B_HOME);
     ok &= ui.home && xen_view_cur() == XV_SGRAM && xv_on() && msg_is("SPECTROGRAM") && xs_cap_on;
     press(B_HOME);
     ok &= ui.home && xen_view_cur() == XV_DISS && xen_graph_on() && msg_is("DISSONANCE") && !xs_cap_on;
-    bad += check("HOME on HOME (T1, XEN): DISSONANCE > SCOPE > SPECTRUM > SPECTROGRAM > DISSONANCE, named", ok);
+    bad += check("HOME on HOME (T1, XEN): DISSONANCE > OVERTONES > SCOPE > SPECTRUM > SPECTROGRAM > DISSONANCE, named", ok);
+    bad += test_xen_overtones();
+    press(B_HOME);
     press(B_HOME);
     press(B_HOME);                                /* SPECTRUM */
     press(B_ENV);
@@ -10464,10 +10646,13 @@ static int test_xenosynth(void)
     ok &= xen_view_cur() == XV_SPEC;
     xen_view = XV_DISS;                           /* DISSONANCE chosen on T1: T4 has the SCOPE, T1 the graph again */
     ok &= xen_view_cur() == XV_SCOPE && !xen_graph_on();
+    xen_view = XV_OVT;                            /* .. and OVERTONES */
+    ok &= xen_view_cur() == XV_SCOPE && !xo_on();
+    xen_view = XV_DISS;
     for (k = 0; k < 3u; k++)
         turn(EN_ALGO, -1);
     ok &= song.sel == 0u && xen_view_cur() == XV_DISS && xen_graph_on();
-    bad += check("T4 DRUM: SCOPE > SPECTRUM > SPECTROGRAM > SCOPE; T1's DISSONANCE is the SCOPE there", ok);
+    bad += check("T4 DRUM: SCOPE > SPECTRUM > SPECTROGRAM > SCOPE; T1's DISSONANCE and OVERTONES are the SCOPE there", ok);
     ui_home_view = HV_TRACKS;                     /* MENU > HOME TRACKS: no view to step, Felucca's round */
     go_home();
     press(B_HOME);

@@ -23,8 +23,10 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
 
 - **KNOB 1** octave ratio *R* (the period), **KNOB 2** divisions (EDO, 1–72), **KNOB 3** overtone ratio *S*,
   **KNOB 4** overtone decay; the graph follows *R* and *S* at once.
-- **HOME** pressed on HOME steps the graph: **DISSONANCE** → **SCOPE** → **SPECTRUM** (with keys held, marks at
-  the notes' 16 partials) → **SPECTROGRAM** (a scrolling waterfall) → back.
+- **HOME** pressed on HOME steps the graph: **DISSONANCE** → **OVERTONES** (the 16 partials as bars on a log ratio
+  axis, each labelled with its frequency and amplitude ratio to the fundamental; with a key held they fall with
+  the decay) → **SCOPE** → **SPECTRUM** (with keys held, marks at the notes' 16 partials) → **SPECTROGRAM** (a
+  scrolling waterfall) → back.
 - **SELECT**: page 2 of HOME (spectral tilt, LOCK *S* = *R*, DICE: a random sound), then MIXER and CLOCK; on other
   pages, the next page. The tempo: GLO + SELECT, or CLOCK.
 - **PRESETS**: the eight XEN tunings (HARMONIC 12, BOHLEN PIERCE, 19 BELL …), then your saved XEN sounds;
@@ -32,7 +34,13 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
 - **OCT− / OCT+** move the keys by one period; each key is one step. **SCL** and **EDIT** are reserved ("COMING SOON").
 - Hold keys: each note's fundamental gets a bar labelled with its ratio to the lowest note held (C E G: 1, 1.26,
   1.5), each newer note a row lower; on DISSONANCE the bars are cursors at the intervals on the curve.
+- **XENO**, the default palette (MENU > DISPLAY > COLOR, after Felucca's ten): violet black, turquoise, pink,
+  with purple and blue in the OVERTONES bars and the SPECTROGRAM.
 
+<img src="docs/xenosynth/screens/home_overtones_19_bell.png" width="240"
+     alt="HOME, OVERTONES: 19 BELL's 16 partials as bars, purple to turquoise, 2.35 and 3.88 times the fundamental">
+<img src="docs/xenosynth/screens/home_overtones_19_bell_decay.png" width="240"
+     alt="HOME, OVERTONES: 19 BELL with a key held a quarter second, the upper partials decayed under their start">
 <img src="docs/xenosynth/screens/home_spectrum_19_bell.png" width="240"
      alt="HOME, SPECTRUM: 19 BELL's stretched partials as separate peaks, the marks above where XEN puts them">
 

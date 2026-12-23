@@ -1193,6 +1193,7 @@ static void graph_title(void)
 #endif
 #if FELUCCA_XENOSYNTH
 #include "ui_xen_spec.c"                             /* the Xenosynth's HOME SPECTRUM and SPECTROGRAM */
+#include "ui_xen_ovt.c"                              /* .. and OVERTONES */
 #endif
 static void graph_scope(uint16_t c);
 static void graph_home(uint16_t c)                   /* HOME: the scope, or XEN's dissonance graph */
@@ -1200,6 +1201,10 @@ static void graph_home(uint16_t c)                   /* HOME: the scope, or XEN'
 #if FELUCCA_XENOSYNTH
     if (xv_on()) {                                   /* (or the SPECTRUM, the SPECTROGRAM: HOME steps the views) */
         graph_xv();
+        return;
+    }
+    if (xo_on()) {                                   /* (the OVERTONES) */
+        graph_xo();
         return;
     }
 #endif
@@ -1220,6 +1225,8 @@ static uint32_t graph_signature(void)
 #if FELUCCA_XENOSYNTH
     if (xv_on())                                     /* SPECTRUM, SPECTROGRAM: this frame's analysis */
         return xv_sig();
+    if (xo_on())                                     /* OVERTONES: the values, the live levels */
+        return xo_sig();
 #endif
 #if FELUCCA_XEN
     if (xen_graph_on())                              /* XEN: a new curve, other ticks or keys */

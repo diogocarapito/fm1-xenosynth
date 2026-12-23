@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // FM-1 Xenosynth: the virtual FM-1 (build/emu/felucca.wasm) in Node, as the page runs it: it boots onto track 1 = XEN
 // with the dissonance graph on HOME, the graph follows PRESETS and KNOB 3, and a chord sounds; HOME on HOME steps the
-// views (SCOPE, SPECTRUM, SPECTROGRAM) with 19 BELL playing. Writes the reference screenshots (240 x 240 PNG, the
+// views (OVERTONES, SCOPE, SPECTRUM, SPECTROGRAM) with 19 BELL playing. Writes the reference screenshots (240 x 240 PNG, the
 // panel's frame buffer) the README and docs/XEN.md show.
 //   node web/emu/xen_screens.mjs build/emu/felucca.wasm [OUTDIR]     (OUTDIR: docs/xenosynth/screens)
 import fs from "fs";
@@ -111,7 +111,7 @@ ex.web_keys(0);
 render(300);
 check(`a chord sounds (peak ${peak.toFixed(3)})`, peak > 0.01);
 
-// HOME pressed on HOME steps the graph's views: DISSONANCE > SCOPE > SPECTRUM > SPECTROGRAM. 19 BELL (S 2.351): its
+// HOME pressed on HOME steps the graph's views: DISSONANCE > OVERTONES > SCOPE > SPECTRUM > SPECTROGRAM. 19 BELL (S 2.351): its
 // partials stretched, so the SPECTRUM's peaks sit off the harmonic places (the ratio bars above show where XEN put them
 // and their ratios to the lowest note held)
 const HOME = 6;
@@ -136,8 +136,25 @@ const specPeaks = (fb) => {
   return peaks;
 };
 turn(EN.K3, -16);                                             // S back to 2.000
-turn(EN.PRESETS, 4);                                          // HARMONIC 12 -> 19 BELL
 render(1500);
+// OVERTONES (after DISSONANCE): the 16 partials as bars on a log ratio axis, their ratios at the top; with a key held
+// the levels fall with DECAY under their starting levels (faint)
+tap(HOME);
+render(2500);                                                 // (the view's name gone from the header)
+const ovt = now("home_overtones_harmonic12");
+check("HOME on HOME: OVERTONES of HARMONIC 12 (the graph replaced)", graphDiff(home, ovt) > 500);
+turn(EN.PRESETS, 4);                                          // HARMONIC 12 -> 19 BELL
+render(2500);
+const ovtBell = now("home_overtones_19_bell");
+check("PRESETS: 19 BELL's overtones, stretched (other bars, other labels)", graphDiff(ovt, ovtBell) > 300);
+ex.web_keys(1 << 7);                                          // a key held 0.25 s: the upper partials decaying
+render(250);
+const ovtLive = now("home_overtones_19_bell_decay");
+ex.web_keys(0);
+render(600);
+const ovtBack = screen().fb;
+check("  a key held: the bars fall (DECAY); let go: the starting levels again",
+      graphDiff(ovtBell, ovtLive) > 100 && graphDiff(ovtBell, ovtBack) === 0);
 tap(HOME);
 const scope = screen().fb;
 check("HOME on HOME: the SCOPE (the graph replaced)", graphDiff(bell, scope) > 500);

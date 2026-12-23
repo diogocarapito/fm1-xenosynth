@@ -11,7 +11,8 @@ cd "$(dirname "$0")/../.."
 CC="${CC:-cc}"
 OUT=build/host-xen
 [ -f firmware/engines/src/felucca_engine.h ] || git submodule update --init
-[ -f build/gen/felucca_tables.h ] || "$PY" tools/xen/gen.py
+# (build/gen again when the palettes' generator is newer: the XENO palette, UI_XENO_RAMP)
+[ -f build/gen/felucca_tables.h ] && [ ! tools/gen_ui_palettes.py -nt build/gen/ui_palettes.h ] || "$PY" tools/xen/gen.py
 mkdir -p "$OUT" build/xen_demo
 I="-Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1"
 fail=0

@@ -805,7 +805,8 @@ enum { S_HOME, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESET
        S_MENU_SELECT, S_PROJECT_ERASE, S_CONFIRM_ERASE_PROJ, S_TOOLS_CLEAN, S_CONFIRM_CLEAN,
        S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC,
        S_XEN_HOME, S_XEN_72, S_XEN_R110, S_XEN_R400, S_XEN_PAGE2, S_XEN_KEYS, S_XEN_SPEC, S_XEN_SGRAM, S_XEN_SPEC_SILENT,
-       S_DRUM_SPEC, S_XEN_SPEC_3, S_XEN_SPEC_4, S_XEN_SPEC_R110, S_XEN_SPEC_R400, S_XEN_SGRAM_3, S_XEN_LOCKED, S_COUNT };
+       S_DRUM_SPEC, S_XEN_SPEC_3, S_XEN_SPEC_4, S_XEN_SPEC_R110, S_XEN_SPEC_R400, S_XEN_SGRAM_3, S_XEN_LOCKED,
+       S_XEN_OVT, S_XEN_OVT_BELL, S_XEN_OVT_R110, S_XEN_OVT_R400, S_XEN_OVT_LIVE, S_XEN_OVT_GLASS, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "auto_steps", "auto_add_chance", "automation", "drum",
     "drum_hand", "drum_cym", "mixer", "mixer_from_home", "mixer_pan", "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
@@ -839,7 +840,9 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "mes
     "menu_midi_track", "menu_midi_channels_unused", "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "edit_phase_fold", "step_rec", "live_rec",
     "xen_home", "xen_72", "xen_r110", "xen_r400", "xen_page2", "xen_keys", "xen_spectrum", "xen_spectrogram",
     "xen_spectrum_silent", "drum_spectrum", "xen_spectrum_3", "xen_spectrum_4", "xen_spectrum_r110",
-    "xen_spectrum_r400", "xen_spectrogram_3", "xen_locked"};
+    "xen_spectrum_r400", "xen_spectrogram_3", "xen_locked",
+    "xen_overtones", "xen_overtones_19_bell", "xen_overtones_r110", "xen_overtones_r400", "xen_overtones_live",
+    "xen_overtones_glass_7"};
 
 /* the STEP page's piano roll (ui_graph.c graph_roll) on track 1, stopped unless said: an empty pattern; ACID in
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
@@ -1140,6 +1143,31 @@ static void xs_scene(int s)
 }
 #endif
 
+/* FM-1 Xenosynth's HOME OVERTONES (ui_xen_ovt.c) on track 1: HARMONIC 12, 19 BELL, GLASS 7; HARMONIC 12 with S 1.10
+ * and 4.00 (the extremes); 19 BELL with a key held ~0.8 s, the partials decayed under their starting levels */
+#if FELUCCA_XENOSYNTH
+static void xo_scene(int s)
+{
+    int32_t o[2u * CTL];
+    uint32_t b;
+    set_engine_of(TSEL, ENGI_XEN);
+    apply_preset_to(TSEL, s == S_XEN_OVT_BELL || s == S_XEN_OVT_LIVE ? 4 : s == S_XEN_OVT_GLASS ? 6 : 0);
+    if (s == S_XEN_OVT_R110 || s == S_XEN_OVT_R400)
+        TSEL->p[P_E2] = s == S_XEN_OVT_R110 ? XEN_RATIO_MIN : XEN_RATIO_MAX;
+    go_home();
+    xen_view = XV_OVT;
+    xo.key = 0;                                      /* (built again for this scene) */
+    if (s == S_XEN_OVT_LIVE) {
+        song.playing = 0;
+        for (b = 0; b < 16u; b++)                    /* (the sound's load done: its fade, a pending panic) */
+            mix_block(o, CTL);
+        key_down(7);
+        for (b = 0; b < 280u; b++)                   /* (~0.8 s) */
+            mix_block(o, CTL);
+    }
+}
+#endif
+
 static void setup(int s)
 {
     memset(kb_chn, 0, sizeof kb_chn);               /* no key held (roll_playing holds one) */
@@ -1167,6 +1195,10 @@ static void setup(int s)
     case S_XEN_SPEC: case S_XEN_SGRAM: case S_XEN_SPEC_SILENT: case S_DRUM_SPEC:
     case S_XEN_SPEC_3: case S_XEN_SPEC_4: case S_XEN_SPEC_R110: case S_XEN_SPEC_R400: case S_XEN_SGRAM_3:
         xs_scene(s); break;
+#endif
+#if FELUCCA_XENOSYNTH
+    case S_XEN_OVT: case S_XEN_OVT_BELL: case S_XEN_OVT_R110: case S_XEN_OVT_R400: case S_XEN_OVT_LIVE: case S_XEN_OVT_GLASS:
+        xo_scene(s); break;
 #endif
     case S_XEN_KEYS:
         xen_scene(12, 0, 0);
@@ -2654,8 +2686,8 @@ int main(int argc, char **argv)
                     (double)(clock() - c0) / CLOCKS_PER_SEC / (N * 4) * 1e6, (unsigned long long)(n_text / (N * 4)));
         }
         {   /* the STEP page's piano roll: its panel alone redrawn, and a frame that changes nothing (the signature only) */
-            static const int G[] = {S_ROLL_CHORDS, S_ROLL_PLAYING, S_DRUM, S_XEN_SPEC, S_XEN_SGRAM};
-            for (k = 0; k < (FELUCCA_XENOSYNTH ? 5u : 3u); k++) {
+            static const int G[] = {S_ROLL_CHORDS, S_ROLL_PLAYING, S_DRUM, S_XEN_SPEC, S_XEN_SGRAM, S_XEN_OVT, S_XEN_OVT_LIVE};
+            for (k = 0; k < (FELUCCA_XENOSYNTH ? 7u : 3u); k++) {
                 clock_t c0;
                 double tg, ti;
                 setup(G[k]); pal(1); draw(G[k]);

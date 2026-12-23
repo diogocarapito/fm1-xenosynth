@@ -5,9 +5,10 @@
  *   HOME pages   SELECT steps XEN's pages (eng_xen.c XEN_HOME_PAGES, four parameter ids a page) on HOME, then on
  *                as Felucca's SELECT PAGE round goes: MIXER, CLOCK, HOME again (left: the other way); HOME itself
  *                opens page 1, the one with the tuning and the timbre
- *   HOME views   HOME pressed on HOME steps the graph under the cards: DISSONANCE (XEN tracks), SCOPE (Felucca's),
- *                SPECTRUM, SPECTROGRAM (ui_xen_spec.c), its name shown a moment. A UI state, not saved: it stays
- *                while other pages open and tracks change (on a track that is not XEN, DISSONANCE shows the SCOPE).
+ *   HOME views   HOME pressed on HOME steps the graph under the cards: DISSONANCE, OVERTONES (ui_xen_ovt.c; both
+ *                XEN tracks only), SCOPE (Felucca's), SPECTRUM, SPECTROGRAM (ui_xen_spec.c), its name shown a moment.
+ *                A UI state, not saved: it stays while other pages open and tracks change (on a track that is not
+ *                XEN, DISSONANCE and OVERTONES show the SCOPE).
  *                HOME pressed elsewhere goes HOME as before, it never steps the view; MENU > HOME TRACKS keeps
  *                Felucca's HOME round (HOME, MIXER, CLOCK)
  *   PRESETS      the track's engine only: XEN on tracks 1..3, DRUM on track 4, its factory presets first, then the
@@ -52,14 +53,14 @@ static void xen_knob_lock(track_t *t, const int16_t *vp, int momentary)
 static int xen_card_locked(const int16_t *vp) { return xen_home_on() && vp == &TSEL->p[P_E2] && xen_s_locked(TSEL); }
 
 /* HOME's views (xen_view, declared in ui.c: XV_DISS at power-on) */
-enum { XV_DISS, XV_SCOPE, XV_SPEC, XV_SGRAM, XV_COUNT };
-static const char *const XV_NAME[XV_COUNT] = {"DISSONANCE", "SCOPE", "SPECTRUM", "SPECTROGRAM"};
+enum { XV_DISS, XV_OVT, XV_SCOPE, XV_SPEC, XV_SGRAM, XV_COUNT };
+static const char *const XV_NAME[XV_COUNT] = {"DISSONANCE", "OVERTONES", "SCOPE", "SPECTRUM", "SPECTROGRAM"};
 
-/* the view drawn: DISSONANCE is XEN's (another engine: the SCOPE) */
+/* the view drawn: DISSONANCE and OVERTONES are XEN's (another engine: the SCOPE) */
 static uint32_t xen_view_cur(void)
 {
     uint32_t v = xen_view % XV_COUNT;
-    return v == XV_DISS && TSEL->eng_req % NENGINES != ENGI_XEN ? XV_SCOPE : v;
+    return v < XV_SCOPE && TSEL->eng_req % NENGINES != ENGI_XEN ? XV_SCOPE : v;
 }
 
 /* HOME tapped (ui.c home_tap): on HOME the next view, its name shown; from another page HOME. 0: Felucca's round

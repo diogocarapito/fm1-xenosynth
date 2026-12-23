@@ -16,7 +16,7 @@ WASM=build/emu/felucca.wasm
 build=0
 [ "$1" = "--build" ] && build=1
 [ -f "$WASM" ] || build=1
-if [ $build = 0 ] && [ -n "$(find firmware web/emu tests/hostsim.c tools/build.py tools/gen_xen_tables.py assets \
+if [ $build = 0 ] && [ -n "$(find firmware web/emu tests/hostsim.c tools/build.py tools/gen_xen_tables.py tools/gen_ui_palettes.py assets \
         -newer "$WASM" -type f 2>/dev/null | head -n 1)" ]; then
     build=1
 fi
@@ -26,7 +26,7 @@ if [ $build = 1 ]; then
     command -v emcc >/dev/null 2>&1 || { echo "emu: no emcc. On macOS: brew install emscripten"; exit 1; }
     [ -f firmware/engines/src/felucca_engine.h ] || git submodule update --init
     # build/gen (tables, fonts, icons, samples): once, and again when the generator or the assets change
-    if [ ! -f build/gen/felucca_tables.h ] || [ -n "$(find tools/build.py tools/gen_xen_tables.py assets \
+    if [ ! -f build/gen/felucca_tables.h ] || [ -n "$(find tools/build.py tools/gen_xen_tables.py tools/gen_ui_palettes.py assets \
             -newer build/gen/felucca_tables.h -type f 2>/dev/null | head -n 1)" ]; then
         "$PY" tools/xen/gen.py
     fi

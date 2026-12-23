@@ -51,21 +51,62 @@ track 4 (DRUM) SELECT is Felucca's HOME, MIXER, CLOCK round.
 ## HOME views (HOME pressed on HOME)
 
 ![DISSONANCE of HARMONIC 12, C E G struck one after another](xenosynth/screens/home_harmonic12_chord.png)
+![OVERTONES of HARMONIC 12](xenosynth/screens/home_overtones_harmonic12.png)
+![OVERTONES of 19 BELL](xenosynth/screens/home_overtones_19_bell.png)
+![OVERTONES of 19 BELL, a key held a quarter second](xenosynth/screens/home_overtones_19_bell_decay.png)
 ![SPECTRUM of 19 BELL, a key held](xenosynth/screens/home_spectrum_19_bell.png)
 ![SPECTRUM of 19 BELL, three keys struck one after another](xenosynth/screens/home_spectrum_19_bell_chord.png)
 ![SPECTROGRAM of a 19 BELL arpeggio, then its chord struck one key after another](xenosynth/screens/home_spectrogram_19_bell.png)
 
 **HOME pressed while on HOME** steps the graph under the cards, its name shown
 a moment in the header: **DISSONANCE** (the graph below; XEN tracks only) →
-**SCOPE** (Felucca's oscilloscope) → **SPECTRUM** → **SPECTROGRAM** → back. On
-a track that is not XEN (track 4, DRUM) the round is SCOPE → SPECTRUM →
-SPECTROGRAM. The view is a UI state (not saved): it stays while other pages
-open and when the track changes; DISSONANCE chosen on a XEN track shows the
-scope on track 4 and the graph again on the XEN tracks. HOME pressed on any
+**OVERTONES** (below; XEN tracks only) → **SCOPE** (Felucca's oscilloscope) →
+**SPECTRUM** → **SPECTROGRAM** → back. On a track that is not XEN (track 4,
+DRUM) the round is SCOPE → SPECTRUM → SPECTROGRAM. The view is a UI state (not
+saved): it stays while other pages open and when the track changes;
+DISSONANCE or OVERTONES chosen on a XEN track shows the scope on track 4 and
+that view again on the XEN tracks. HOME pressed on any
 other page goes HOME as before and never steps the view. With MENU > HOME
 TRACKS on, HOME keeps Felucca's HOME, MIXER, CLOCK round (no view to step).
 (`ui_xen.c` `xen_home_tap`, `ui_xen_spec.c`; the analysis `xen_spec.c`.)
 
+- **OVERTONES** (`firmware/src/ui_xen_ovt.c`): the 16 partials of the selected
+  track's sound as a line spectrum, worked out from its values (`eng_xen.c`
+  `xen_track_partials`, `xen_track_atten`), not from the audio: it shows the
+  timbre with no key held and follows KNOB 1–3, TILT and LOCK at once.
+  - **x axis**: the partial's frequency ratio to the fundamental, log scale,
+    fitted from 1 (x 12) to the 16th partial's 16^log2(*S*) (x 225), so the
+    bars use the width for any *S* (1.46 times at *S* 1.10, 256 times at 4.00)
+    and sit at the same places. Faint lines named under the plot: 1 2 4 8 …
+    when the span is 8 times or more, 1 1.5 2 3 4 6 from 2 times, 1 1.2 1.4 …
+    from 1.6 times, 1 1.1 1.2 … below.
+  - **y axis**: the level in dB under the fundamental's, the loudest (the tilt
+    lowers the others, the overtone decay never touches it): 0 dB at the top,
+    −60 dB at the baseline, faint dotted lines every 12 dB.
+  - **Bars**: 3 px wide. Felucca's palettes: THEME, the fundamental ACCENT;
+    XENO: purple → pink → blue → turquoise from the fundamental up.
+  - **Live**: while keys are held on the track, the levels of the lowest held
+    note's voice as it sounds (`xen_voice_atten`: the tilt plus the decay so
+    far, read from the voice), read every 4 UI frames (~15 Hz), the higher
+    partials falling with DECAY; each bar's starting level stays above it as a
+    faint column. With no key held, the starting levels.
+  - **Labels**, two lines at a bar: the frequency ratio to the fundamental in
+    the ratio labels' format (`1`, `2.35`, `10.2`, `256`), then the amplitude
+    ratio *a*ₙ/*a*₁ in hundredths without the leading 0 (`1`, `.5`, `.33`,
+    `.06`; under .005 `0`), live while keys are held. They take rows 24 px
+    apart from the panel's top, as the held notes' labels do: a label takes
+    the first of 3 rows where it fits (the stairs), lower partials first, right
+    of its bar, or left at the right edge or when the right is blocked; never
+    over another label, never within a pixel of another bar or another label's
+    leader; a faint leader joins the row to the bar's top. A partial with no
+    room has no label (HARMONIC 12: 1 2 3 4 6 9 13), nor one under −60 dB. The
+    places come from the starting levels, so a decaying sound does not move
+    them.
+  - **Redraws**: the layout is worked out when *S*, TILT, LOCK or the track
+    change; the panel is redrawn only when the values, the held notes or the
+    live levels (a bar's height, an amplitude's text) change, at most ~15
+    times a second while a note decays, never in silence. ~57 µs a redraw on
+    the host. MENU > LARGE's strip: the bars only.
 - **Signal**: the scope's (MENU > DISPLAY > SCOPE: OUT or MIX), at the full
   rate. While SPECTRUM or SPECTROGRAM shows, the audio side stores every
   sample in a 1024-sample ring (`fx.c` `xs_cap`: one store a sample, nothing
@@ -174,7 +215,7 @@ numbers: `xen_diss.c`):
 
 | Control | Does |
 |---|---|
-| HOME | on HOME: the graph's next view (DISSONANCE, SCOPE, SPECTRUM, SPECTROGRAM); elsewhere HOME; held: the MENU |
+| HOME | on HOME: the graph's next view (DISSONANCE, OVERTONES, SCOPE, SPECTRUM, SPECTROGRAM); elsewhere HOME; held: the MENU |
 | SELECT | HOME: XEN's pages, then MIXER and CLOCK (above); elsewhere the open menu's next page, as its button pressed again. MENU > CONTROL > SELECT BPM puts the tempo back on it |
 | Tempo | GLO + SELECT, CLOCK (SELECT past HOME's pages and MIXER) KNOB 1, GLO + F4 TAP |
 | PRESETS | the track's engine only: tracks 1–3 the eight XEN presets, then the user presets saved from XEN; track 4 the DRUM kits. The PRESETS page's ENG knob does nothing |

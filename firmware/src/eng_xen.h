@@ -30,4 +30,14 @@ static void xen_partials(int32_t s_v, int32_t tilt_v, uint16_t *lvl, int32_t *c1
 /* The same for a track's values p (track_t.p): LOCK (P_E6) on makes S = R. Returns cents(R), 1/16 cent. */
 static int32_t xen_track_partials(const int16_t *p, uint16_t *lvl, int32_t *c16);
 
+/* FM-1 Xenosynth's OVERTONES view (ui_xen_ovt.c): each partial's level under the fundamental's as a log2 attenuation,
+ * Q16 (6.02 dB a unit), att[0] always 0.
+ *   xen_track_atten  at the start of a note, from the track's values p: the spectral tilt, p log2 n.
+ *   xen_voice_atten  now, in the voice of track t that plays note (held; else its lowest held note's voice): the tilt
+ *                    and the overtone decay so far; a partial the voice leaves out (above the pitch table) XEN_ATT_OFF.
+ *                    Returns 0 (att untouched) when no voice of t is held. */
+#define XEN_ATT_OFF (15u << 16)
+static void xen_track_atten(const int16_t *p, uint32_t *att);
+static int xen_voice_atten(const track_t *t, uint32_t note, uint32_t *att);
+
 #endif
