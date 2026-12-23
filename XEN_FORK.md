@@ -1,10 +1,15 @@
-# FM-1 XEN — a Felucca fork
+# FM-1 Xenosynth — a fork of Felucca
 
-[Felucca](https://github.com/hugelton/Felucca) (GPL-3.0) for the M-VAVE FM-1, plus **XEN**: an additive engine of
-pure sines in any equal division of any period, with a stretchable partial series, random sound generation (DICE) and
-the FM-1's own preset library. The engine is described in [docs/XEN.md](docs/XEN.md).
+FM-1 Xenosynth is [Felucca](https://github.com/hugelton/Felucca) (GPL-3.0, by Hügelton Instruments) for the M-VAVE FM-1,
+plus **XEN**: an additive engine of 16 sine partials in any equal division of any period, with a stretchable partial
+series, a live dissonance graph, spectrum and spectrogram on HOME, random sound generation (DICE) and the FM-1's own
+preset library. The engine is described in [docs/XEN.md](docs/XEN.md), the design in
+[docs/xenosynth/SPEC.md](docs/xenosynth/SPEC.md).
 
-Everything else is upstream Felucca, kept up to date by rebasing (below).
+Everything else is upstream Felucca, kept up to date by rebasing (below). This fork is not supported by Hügelton: report
+its problems here, not on Felucca's tracker. The code keeps Felucca's names (`felucca.c`, `FELUCCA_*`, `felucca.wasm`,
+the `felucca-X.Y.Z-xen.fwsc` package, the FM-1's USB name "Felucca") so that the rebase stays clean and Felucca's
+installer and editor still find the FM-1.
 
 ## What is where
 
@@ -13,7 +18,7 @@ Everything else is upstream Felucca, kept up to date by rebasing (below).
 | `firmware/src/eng_xen.c` | the XEN engine |
 | `firmware/src/xen_tables.h` | its tables (made by `tools/gen_xen_tables.py`) |
 | `firmware/src/xen_diss.c`, `ui_xen_graph.c` | the dissonance curve and HOME's graph of it |
-| `firmware/src/ui_xen.c` | the FM-1 Xenosynth's controls (`FELUCCA_XENOSYNTH` in `core.h`): HOME pages, PRESETS by engine |
+| `firmware/src/ui_xen.c` | FM-1 Xenosynth's controls (`FELUCCA_XENOSYNTH` in `core.h`): HOME pages, PRESETS by engine |
 | `tests/xen_test.c` | its tests: every partial's pitch, keys, DICE, the ratio display, preset renders |
 | `web/emu/xen_screens.mjs` | the emulator on the XEN graph; writes `docs/xenosynth/screens/` |
 | `tools/xen/` | this fork's scripts (below) |
@@ -62,7 +67,7 @@ tools/xen/fork_setup.sh          # fork hugelton/Felucca as <you>/fm1-xenosynth,
 ```
 
 `origin` becomes your fork and `upstream` Felucca. If your fork's **Actions** tab asks you to enable workflows (GitHub
-does this for new forks), click the button, then *XEN > Run workflow*. Every push to `main` runs
+does this for new forks), click the button, then *FM-1 Xenosynth > Run workflow*. Every push to `main` runs
 `.github/workflows/xen.yml`:
 
 - **tests**: `tools/xen/test.sh`, plus the preset renders as WAVs

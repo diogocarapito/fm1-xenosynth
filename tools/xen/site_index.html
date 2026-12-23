@@ -5,7 +5,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FM-1 XEN</title>
+<title>FM-1 Xenosynth</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; min-height: 100vh; background: #17171a; color: #e8e8ea;
@@ -26,13 +26,14 @@
 </head>
 <body>
 <main>
-  <h1>FM-1 XEN</h1>
-  <p class="sub">Felucca for the M-VAVE FM-1 with <b>XEN</b>: additive sines in any EDO, period and partial stretch.</p>
+  <h1>FM-1 Xenosynth</h1>
+  <p class="sub">Microtonal additive synth firmware for the M-VAVE FM-1: <b>XEN</b>, 16 sine partials in any equal
+    division of any period, with a live dissonance graph, spectrum and spectrogram.</p>
 
   <a class="card" href="webapp/try/">
     <b>Virtual FM-1</b>
-    <span>The firmware running in your browser. Pick XEN with the PRESETS knob (it is the last engine), play with
-      the mouse, your computer keyboard or a MIDI controller.</span>
+    <span>The firmware running in your browser: tracks 1–3 play XEN, HOME shows the dissonance graph (press HOME
+      for the scope, spectrum and spectrogram). Play with the mouse, your computer keyboard or a MIDI controller.</span>
   </a>
   <a class="card" id="install" href="webapp/installer/">
     <b>Install on a real FM-1</b>
@@ -49,8 +50,9 @@
       <code>docs/XEN.md</code>.</span>
   </a>
 
-  <p class="note">Based on <a href="https://github.com/hugelton/Felucca">Felucca</a> by Hügelton Instruments (GPL-3.0).
-    Not affiliated with M-VAVE or Hügelton.</p>
+  <p class="note">FM-1 Xenosynth is a fork of <a href="https://github.com/hugelton/Felucca">Felucca</a> by Hügelton
+    Instruments (GPL-3.0). Everything outside the XEN engine and its screens is Felucca's work; this fork is not
+    supported by Hügelton. Not affiliated with M-VAVE.</p>
 </main>
 <script>
   if (!"@FIRMWARE@") {                     // no package in this build (the firmware job failed): no installer either

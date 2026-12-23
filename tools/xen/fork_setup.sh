@@ -47,10 +47,10 @@ gh api -X PUT "repos/$OWNER/$NAME/actions/permissions" -F enabled=true -f allowe
 gh api -X POST "repos/$OWNER/$NAME/pages" -f build_type=workflow >/dev/null 2>&1 ||
     gh api -X PUT "repos/$OWNER/$NAME/pages" -f build_type=workflow >/dev/null
 gh repo edit "$OWNER/$NAME" --homepage "https://$OWNER.github.io/$NAME/" \
-    --description "FM-1 Xenosynth: Felucca for the M-VAVE FM-1 with XEN, an additive xenharmonic engine with a dissonance graph" >/dev/null
+    --description "FM-1 Xenosynth: microtonal additive synth firmware for the M-VAVE FM-1. Any equal division of any period, stretched overtones, live dissonance graph, spectrum and spectrogram. A fork of Felucca by Hügelton Instruments." >/dev/null
 gh workflow run xen.yml -R "$OWNER/$NAME" --ref main 2>/dev/null || true
 
 echo "fork: https://github.com/$OWNER/$NAME"
 echo "fork: the build: https://github.com/$OWNER/$NAME/actions (about 10 minutes). If that page asks you to"
-echo "      enable workflows on this fork, click the green button, then Run workflow on XEN."
+echo "      enable workflows on this fork, click the green button, then Run workflow on FM-1 Xenosynth."
 echo "fork: then the virtual FM-1 and the installer: https://$OWNER.github.io/$NAME/"
