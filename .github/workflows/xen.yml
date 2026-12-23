@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# The XEN fork on every push to main:
+# FM-1 Xenosynth (the Felucca fork with XEN) on every push to main:
 #   tests     the quick host tests (tools/xen/test.sh): XEN, every engine's renders, the UI
 #   emulator  the virtual FM-1 (web/emu) in WebAssembly, checked in Node
 #   firmware  the package for a real FM-1 (build/felucca-X.Y.Z-xen.fwsc), then Felucca's full host suite;
 #             it needs JieLi's toolchain and SDK from their servers: if those fail, the site goes out without it
 #   pages     https://<owner>.github.io/<repo>/: the virtual FM-1, the installer for the package, the editor
-name: XEN
+name: FM-1 Xenosynth
 
 on:
   push:

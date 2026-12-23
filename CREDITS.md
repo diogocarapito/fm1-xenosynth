@@ -3,6 +3,9 @@
 Felucca is Leo Kuroshita's ([@kurogedelic](https://github.com/kurogedelic), [Hügelton Instruments](https://hugelton.com)). It uses and
 thanks the work below; each keeps its own licence (see [LICENSE](LICENSE), [LICENSING.md](LICENSING.md) and [LICENSES/](LICENSES/)).
 
+**FM-1 Xenosynth** ([this fork](https://github.com/diogocarapito/fm1-xenosynth)) adds the XEN engine and its screens (the
+dissonance graph, spectrum and spectrogram) to Felucca; everything else is Felucca's, with the work credited below.
+
 - **[Hügelton Instruments](https://hugelton.com)** (Leo Kuroshita, [@kurogedelic](https://github.com/kurogedelic)):
   Felucca itself; the DRUM voices and kits; the Hügelton Sample
   Pack (the drum samples, CC0 1.0); the [Fukiai](https://github.com/hugelton/Fukiai) icon

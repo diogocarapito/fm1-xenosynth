@@ -1,10 +1,14 @@
-# Felucca
+# FM-1 Xenosynth
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
-> **This is FM-1 XEN, a fork** that adds XEN, an additive xenharmonic engine, a virtual FM-1 on its GitHub Pages
-> site and the scripts in `tools/xen/`. Start with [XEN_FORK.md](XEN_FORK.md). Everything below is upstream
-> Felucca's README; this fork is not supported by Hügelton.
+Microtonal additive synth firmware for the **M-VAVE FM-1**: **XEN**, 16 sine partials in any equal division of any
+period, with a live **dissonance graph**, **spectrum** and **spectrogram** of the sound on the FM-1's screen. Play it in
+the browser, no FM-1 needed: <https://diogocarapito.github.io/fm1-xenosynth/>.
+
+> FM-1 Xenosynth is a fork of [Felucca](https://github.com/hugelton/Felucca) by Hügelton Instruments (GPL-3.0).
+> Everything outside the XEN engine and its screens is Felucca's work; this fork is not supported by Hügelton.
+> How the fork is put together (its scripts, the GitHub workflow, installing on a real FM-1): [XEN_FORK.md](XEN_FORK.md).
 
 ## FM-1 Xenosynth demo
 
@@ -35,6 +39,11 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
 The design is [docs/xenosynth/SPEC.md](docs/xenosynth/SPEC.md), the engine [docs/XEN.md](docs/XEN.md).
 <br clear="right">
 
+## Felucca (upstream README)
+
+Felucca's own README, as upstream has it. Its install links and support channels are Felucca's: for FM-1 Xenosynth,
+use this fork's site and [XEN_FORK.md](XEN_FORK.md).
+
 > **Felucca 1.x is now Legacy** and receives bug fixes as needed. **[Fune](https://github.com/hugelton/Fune)**, a small music studio for multiple platforms, is Hügelton's successor to Felucca ([web installer for the FM-1](https://hugelton.com/fune/install/)). Fune is currently not compatible with Felucca: songs, presets and plugins do not currently carry over.
 >
 > Before switching to Fune, save a full backup with the [web editor](https://hugelton.github.io/Felucca/webapp/editor/) (BACKUP > Save). To return to Felucca from Fune, put M-VAVE's official firmware back with their updater, then install Felucca with the [web installer](https://hugelton.github.io/Felucca/); restore the backup from the web editor (BACKUP > Restore).
@@ -43,13 +52,13 @@ Felucca is open-source custom synthesizer firmware for the **M-VAVE FM-1**.
 
 The FM-1 is the only supported hardware target. This project does not provide, maintain, or accept requests for ports to other devices or software platforms.
 
-## Install
+### Install
 
 **Stable release: 1.8.6.** Connect your FM-1 by USB and use the [web installer](https://hugelton.github.io/Felucca/) in Chrome or Edge. The installer offers a way back to the official V15 or V16 firmware. Back up your projects and presets before changing firmware.
 
 **Newer FM-1 flash.** Some newer FM-1 units use UC25HQ80 flash (JEDEC ID `0xB36014`). 1.8.2 and later recognise it. On such a unit, 1.8.1 and earlier cannot start an update; see the [1.8.2 release notes](https://github.com/hugelton/Felucca/releases/tag/v1.8.2) for the way back through the official V15.
 
-## Project resources
+### Project resources
 
 - [Web installer](https://hugelton.github.io/Felucca/)
 - [Web editor](https://hugelton.github.io/Felucca/webapp/editor/) ([source](https://github.com/hugelton/Felucca-WebApp))
@@ -60,7 +69,7 @@ The FM-1 is the only supported hardware target. This project does not provide, m
 
 The firmware uses [Felucca-Engines](https://github.com/hugelton/Felucca-Engines) (MIT) for its built-in sound engines and [felucca-bsp](https://github.com/hugelton/felucca-bsp) (MPL-2.0) for the FM-1 hardware layer. Neither repository implies support for Felucca on other hardware.
 
-## Development and support
+### Development and support
 
 Felucca focuses on the FM-1. Third-party modifications and ports are independent projects and are not tested or supported here. Contributions are considered at the maintainer's discretion; no development schedule or ongoing support is promised.
 
@@ -68,7 +77,7 @@ Earlier ports to other platforms (a desktop with SDL2, a libretro core, PortMast
 
 Felucca is developed with the assistance of AI coding agents (code, tests, documentation, translation, maintenance). Design, features, sounds and direction are the maintainer's or the community's; no generative AI is used for music, icons or artwork. See [On AI-Assisted Development and Responsibility](https://github.com/hugelton/Felucca/discussions/166).
 
-## Credits and licence
+### Credits and licence
 
 Felucca is free software under [GPL-3.0-only](LICENSE); the Hügelton Sample Pack is CC0 1.0. The engines and hardware layer retain their own licences. See [CREDITS.md](CREDITS.md) and [LICENSING.md](LICENSING.md).
 

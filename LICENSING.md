@@ -5,6 +5,9 @@ Felucca is free software, licensed under the GNU General Public License, version
 bundled or ported parts keep their own licences; they are listed below, and their licence
 texts are in `LICENSES/`.
 
+FM-1 Xenosynth is a fork of Felucca; its additions (the XEN engine and its screens, `tools/xen/`, the fork's site)
+are GPL-3.0-only too, and Felucca's notices below stay as they are.
+
 Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 
 ## What is GPL-3.0-only
