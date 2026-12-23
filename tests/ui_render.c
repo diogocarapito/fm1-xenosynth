@@ -805,7 +805,7 @@ enum { S_HOME, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESET
        S_MENU_SELECT, S_PROJECT_ERASE, S_CONFIRM_ERASE_PROJ, S_TOOLS_CLEAN, S_CONFIRM_CLEAN,
        S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC,
        S_XEN_HOME, S_XEN_72, S_XEN_R110, S_XEN_R400, S_XEN_PAGE2, S_XEN_KEYS, S_XEN_SPEC, S_XEN_SGRAM, S_XEN_SPEC_SILENT,
-       S_DRUM_SPEC, S_XEN_SPEC_3, S_XEN_SPEC_4, S_XEN_SPEC_R110, S_XEN_SPEC_R400, S_COUNT };
+       S_DRUM_SPEC, S_XEN_SPEC_3, S_XEN_SPEC_4, S_XEN_SPEC_R110, S_XEN_SPEC_R400, S_XEN_SGRAM_3, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "auto_steps", "auto_add_chance", "automation", "drum",
     "drum_hand", "drum_cym", "mixer", "mixer_from_home", "mixer_pan", "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
@@ -839,7 +839,7 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "mes
     "menu_midi_track", "menu_midi_channels_unused", "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "edit_phase_fold", "step_rec", "live_rec",
     "xen_home", "xen_72", "xen_r110", "xen_r400", "xen_page2", "xen_keys", "xen_spectrum", "xen_spectrogram",
     "xen_spectrum_silent", "drum_spectrum", "xen_spectrum_3", "xen_spectrum_4", "xen_spectrum_r110",
-    "xen_spectrum_r400"};
+    "xen_spectrum_r400", "xen_spectrogram_3"};
 
 /* the STEP page's piano roll (ui_graph.c graph_roll) on track 1, stopped unless said: an empty pattern; ACID in
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
@@ -1033,9 +1033,9 @@ static void xen_scene(int16_t edo, int16_t r, int16_t sv)
 /* FM-1 Xenosynth's HOME SPECTRUM and SPECTROGRAM (ui_xen_spec.c), their analysis fed as the UI loop would: 19 BELL on
  * track 1, C4 held (the ratio bars), ~0.7 s after the strike (the peaks above the curve); the SPECTROGRAM of an
  * arpeggio, C4 and 6, 11, 19 steps up (19-EDO's third, fifth, period), a note every 12 rows; the SPECTRUM in silence; the
- * DRUM track's SPECTRUM of a kick (a 55 Hz sine and a noise burst); the ratio bars of that chord's first 3 and all 4
- * notes held, struck one after another (a staircase; of 4, the first 3 shown); C4 and G4 on HARMONIC 12 with S 1.10
- * and 4.00 (the extremes) */
+ * DRUM track's SPECTRUM of a kick (a 55 Hz sine and a noise burst); the held notes' bars and ratios (ui_xen_notes.c)
+ * for that chord's first 3 and all 4 notes, struck one after another (a staircase), on the SPECTRUM and (3) the
+ * SPECTROGRAM; C4 and G4 on HARMONIC 12 with S 1.10 and 4.00 (the extremes) */
 #if FELUCCA_XENOSYNTH
 static void xs_add_note(int32_t note, double amp, double t, uint32_t at)   /* .. mixed into what is there */
 {
@@ -1084,17 +1084,25 @@ static void xs_scene(int s)
     }
     go_home();
     xs_reset();
-    xvl.n = 0;                                       /* (no notes from an earlier scene) */
-    xen_view = s == S_XEN_SGRAM ? XV_SGRAM : XV_SPEC;
-    if (s == S_XEN_SPEC_3 || s == S_XEN_SPEC_4 || s == S_XEN_SPEC_R110 || s == S_XEN_SPEC_R400) {
+    xn.n = 0;                                        /* (no notes from an earlier scene) */
+    xen_view = s == S_XEN_SGRAM || s == S_XEN_SGRAM_3 ? XV_SGRAM : XV_SPEC;
+    if (s == S_XEN_SGRAM_3) {
+        for (i = 0; i < 2u * XS_ROWS; i++) {
+            xs_fill_note(ARP[i / 24u % 4u], 0.6, i / 2u % 12u * 0.06, i * 1323u);
+            xs_analyze(xs_cap, 0);
+            if (i & 1u)
+                xs_row_push();
+        }
+    }
+    if (s == S_XEN_SPEC_3 || s == S_XEN_SPEC_4 || s == S_XEN_SPEC_R110 || s == S_XEN_SPEC_R400 || s == S_XEN_SGRAM_3) {
         static const uint8_t KEY[4] = {7, 13, 18, 26};
-        uint32_t n = s == S_XEN_SPEC_3 ? 3u : s == S_XEN_SPEC_4 ? 4u : 2u, j;
+        uint32_t n = s == S_XEN_SPEC_3 || s == S_XEN_SGRAM_3 ? 3u : s == S_XEN_SPEC_4 ? 4u : 2u, j;
         const int32_t *nt = n == 2u ? (const int32_t[]){60, 67} : ARP;
         for (j = 0; j < n; j++) {                    /* struck one after another */
             kb_chn[KEY[j]] = 1; kb_trk[KEY[j]] = 0; kb_chord[KEY[j]][0] = (uint8_t)nt[j];
-            xv_held_update();
+            xn_update();
         }
-        for (i = 0; i < 24u; i++) {
+        for (i = 0; i < 24u && s != S_XEN_SGRAM_3; i++) {
             memset(xs_cap, 0, sizeof xs_cap);
             for (j = 0; j < n; j++)
                 xs_add_note(nt[j], 0.6 / n, i * 0.03 + (n - 1u - j) * 0.2, i * 1323u);
@@ -1151,13 +1159,17 @@ static void setup(int s)
         break;
 #if FELUCCA_XENOSYNTH
     case S_XEN_SPEC: case S_XEN_SGRAM: case S_XEN_SPEC_SILENT: case S_DRUM_SPEC:
-    case S_XEN_SPEC_3: case S_XEN_SPEC_4: case S_XEN_SPEC_R110: case S_XEN_SPEC_R400: xs_scene(s); break;
+    case S_XEN_SPEC_3: case S_XEN_SPEC_4: case S_XEN_SPEC_R110: case S_XEN_SPEC_R400: case S_XEN_SGRAM_3:
+        xs_scene(s); break;
 #endif
     case S_XEN_KEYS:
         xen_scene(12, 0, 0);
         kb_chn[7] = kb_chn[11] = kb_chn[14] = 1;
         kb_trk[7] = kb_trk[11] = kb_trk[14] = 0;
         kb_chord[7][0] = 60; kb_chord[11][0] = 64; kb_chord[14][0] = 67;
+#if FELUCCA_XENOSYNTH
+        xn.n = 0;                                    /* (C E G struck together: lowest first, rows 0 1 2) */
+#endif
         break;
     case S_HOME_IDLE: song.playing = 0; song.batt_raw = 570; ui.hot_col = 1; ui.hot_t = 30; break;
     case S_MESSAGE: ui_say("LOADED ", "07 A VERY LONG PATTERN NAME"); break;

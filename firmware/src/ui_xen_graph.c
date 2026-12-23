@@ -7,7 +7,10 @@
  *   the dips    a small dot on each (TEXT): the intervals that sound smooth with this timbre
  *   the ticks   N + 1 along the bottom edge, the period's longest; a step within 6 cents of a dip longer and in the
  *               theme colour, the others MID. Ticks closer than 3 px: the others short (2 px)
- *   the keys    two or more keys held on the track: a cursor (ACCENT) at each interval above the lowest one
+ *   the keys    two or more keys held on the track: a cursor (ACCENT) at each interval above the lowest one; FM-1
+ *               Xenosynth: one for each of the first XN_NOTES held, the lowest's at 0, and at its top the note's
+ *               ratio to the lowest ("1", "1.26", "1.5"; ui_xen_notes.c), each newer note's a row lower (a staircase:
+ *               its cursor starts at its row); a note more than a period above the lowest has none
  *   the count   "5 OF 12 STEPS IN DIPS" under the ticks (not in MENU > LARGE's strip, which has room for the curve)
  * The reference note is the track's root (key 1: C4 + ROOT steps of the tuning, as xen_keys plays it), so the curve
  * changes with the sound and the root, never with what is played. The UI loop feeds the computation every frame it
@@ -61,6 +64,41 @@ static uint32_t xg_held(uint8_t *nt)
     return n;
 }
 
+#if FELUCCA_XENOSYNTH
+#include "ui_xen_notes.c"                                /* the held notes' ratio labels (also SPECTRUM, SPECTROGRAM) */
+
+/* the cursors and their labels (the panel; two notes or more within a period of the lowest held): out[] (XN_NOTES)
+ * each with its bar's x, its row (the note's place in the order they started), its ratio and side; returns how many */
+static uint32_t xg_labels(xn_label_t *out, int32_t per, int32_t edo)
+{
+    int16_t bar[XN_NOTES];
+    uint8_t row[XN_NOTES];
+    uint32_t i, j, n = 0;
+    for (i = 0; i < xn.n; i++) {
+        int32_t d = xn.note[i] - xn.note[xn.low];
+        if (d > edo)
+            continue;                                    /* (beyond the period: off the graph) */
+        bar[n] = (int16_t)(XG_X0 + d * (XEN_DISS_W - 1) / edo);
+        row[n] = (uint8_t)i;
+        out[n].bar = bar[n];
+        out[n].row = (uint8_t)i;
+        xn_ratio_text(out[n].t, xn_ratio_e4(xn_rel_c16(i, per, edo)));
+        n++;
+    }
+    if (n < 2u)
+        return 0;
+    for (i = 0; i < n; i++) {                            /* the other cursors across its row: those that start above */
+        int16_t ob[XN_NOTES];
+        uint32_t k = 0;
+        for (j = 0; j < n; j++)
+            if (j != i && row[j] <= row[i])
+                ob[k++] = bar[j];
+        xn_side(&out[i], XG_X0, XG_X0 + XEN_DISS_W, ob, k);
+    }
+    return n;
+}
+#endif
+
 /* once a frame on HOME: the computation fed (its inputs from the track as the engine plays them, then this frame's
  * columns) and what the panel shows, as a signature for graph_signature */
 static uint32_t xen_graph_sig(void)
@@ -80,9 +118,14 @@ static uint32_t xen_graph_sig(void)
     xen_diss_edo((int)edo);
     h = 0x58454Eu ^ xen_diss_serial() * 2654435761u;
     h = (h ^ edo) * 16777619u;
+#if FELUCCA_XENOSYNTH
+    (void)nt; (void)n; (void)i;
+    h = (h ^ xn_sig(t->p)) * 16777619u;                  /* the notes in the order they started */
+#else
     n = xg_held(nt);
     for (i = 0; n >= 2u && i < n; i++)
         h = (h ^ (nt[i] + 1u)) * 16777619u;
+#endif
     return h ^ (strip_kind() != SK_NONE ? 0x5A17u : 0u);
 }
 
@@ -96,8 +139,21 @@ static void graph_xen(void)
     int dense = 3 * edo > span;                          /* ticks closer than 3 px */
     uint8_t nt[XG_KEYS];
     uint32_t n, i;
+#if FELUCCA_XENOSYNTH
+    xn_label_t lab[XN_NOTES];
+    uint32_t nl = 0;
+#endif
     xg_layout(&L, (int32_t)cv_h);
     ht = L.bot - L.top;
+#if FELUCCA_XENOSYNTH
+    if (L.text) {                                        /* the panel: the cursors from their labels' rows */
+        int32_t c16[XEN_NP];
+        nl = xg_labels(lab, xen_track_partials(t->p, 0, c16), edo);
+        for (i = 0; i < nl; i++)
+            cv_rect(lab[i].bar, lab[i].row * XN_LP, 1, L.base - lab[i].row * XN_LP, T_ACCENT);
+        n = 0;
+    } else
+#endif
     n = xg_held(nt);
     for (i = 1; n >= 2u && i < n; i++) {                 /* the intervals played: within the period */
         int32_t d = nt[i] - nt[0];
@@ -130,4 +186,8 @@ static void graph_xen(void)
         GFX_HOOK_ALIGN(0, 0, 240, 0, AL_H, "xen graph count centred");
         cv_text_in(0, L.text, 240, &AF_S, b, T_MID, T_SURF);
     }
+#if FELUCCA_XENOSYNTH
+    for (i = 0; i < nl; i++)                             /* the ratios, over the curve */
+        xn_draw(&lab[i], T_ACCENT);
+#endif
 }

@@ -83,6 +83,24 @@ turn(EN.PRESETS, -4);                                         // back to HARMONI
 const again = shot("home_back");
 fs.unlinkSync(path.join(out, "home_back.png"));
 check("back to HARMONIC 12: the same graph", graphDiff(home, again) === 0);
+ex.web_keys(1 << 7);                                          // C E G struck one after another: a cursor each,
+render(200);                                                  // its ratio to C at its top, each a row lower
+ex.web_keys(1 << 7 | 1 << 11);
+render(200);
+ex.web_keys(1 << 7 | 1 << 11 | 1 << 14);
+render(400);
+{
+  const s = screen();
+  fs.writeFileSync(path.join(out, "home_harmonic12_chord.png"), png(s.raw));
+  // the cursors' tops step down: E's (4 steps) from row 1 (y 87), G's (7 steps) from row 2 (y 98); x 8 + d 223 / 12
+  const px = (x, y) => (s.fb[(y * 240 + x) * 2] << 8) | s.fb[(y * 240 + x) * 2 + 1];
+  const cur = px(8 + 7 * 223 / 12 | 0, 120), e = 8 + 4 * 223 / 12 | 0, g = 8 + 7 * 223 / 12 | 0;
+  check("DISSONANCE: C E G struck in turn, the cursors' tops a staircase (the ratio labels)",
+        graphDiff(home, s.fb) > 300 && px(e, 88) === cur && px(e, 80) !== cur &&
+        px(g, 99) === cur && px(g, 91) !== cur);
+}
+ex.web_keys(0);
+render(300);
 turn(EN.K3, 16);                                              // S 2.000 -> 2.095 (+80 cents)
 const k3 = shot("home_knob3_stretched");
 check("KNOB 3 (S) turned: the graph follows", graphDiff(home, k3) > 500);
@@ -158,8 +176,12 @@ ex.web_keys(0);
 render(400);
 tap(HOME);                                                    // SPECTROGRAM: an arpeggio, key 7 and 6, 11, 19 steps up
 for (const k of [7, 13, 18, 26, 18, 13]) { ex.web_keys(1 << k); render(330); ex.web_keys(0); render(40); }
-ex.web_keys((1 << 7) | (1 << 13) | (1 << 18));                // .. and the chord
-render(600);
+ex.web_keys(1 << 7);                                          // .. and the chord, struck one after another
+render(200);
+ex.web_keys(1 << 7 | 1 << 13);
+render(200);
+ex.web_keys(1 << 7 | 1 << 13 | 1 << 18);
+render(400);
 const sgram = now("home_spectrogram_19_bell");
 ex.web_keys(0);
 {

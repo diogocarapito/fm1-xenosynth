@@ -10060,20 +10060,19 @@ static int test_ux18(void)
 }
 
 #if FELUCCA_XENOSYNTH
-/* the SPECTRUM's ratio bars (ui_xen_spec.c xv_place): notes held on track 1's keys (kb_*), in this order */
+/* the held notes' ratio labels (ui_xen_notes.c; DISSONANCE ui_xen_graph.c xg_labels, SPECTRUM and SPECTROGRAM
+ * ui_xen_spec.c xv_fund_labels): notes held on track 1's keys (kb_*), struck in this order */
 static void rb_hold(const int32_t *nt, uint32_t n)
 {
     uint32_t j;
     memset(kb_chn, 0, sizeof kb_chn);
-    xvl.n = 0;
+    xn.n = 0;
     for (j = 0; j < n; j++) {
         kb_chn[j] = 1;
         kb_trk[j] = 0;
         kb_chord[j][0] = (uint8_t)nt[j];
-        xv_held_update();                         /* (a frame between the keys: struck one after another) */
+        xn_update();                              /* (a frame between the keys: struck one after another) */
     }
-    xvl.key = 0;
-    (void)xv_notes_sig();
 }
 /* a reference ratio text: the double-precision ratio at three significant figures, trailing zeros dropped */
 static void rb_ref(char *b, double r)
@@ -10088,164 +10087,164 @@ static void rb_ref(char *b, double r)
         if (b[n - 1] == '.') b[--n] = 0;
     }
 }
-/* the placed labels: inside the plot's width and its top rows, nearer their own bar than any other, never on another
- * label, bar or tick (the boxes of xv_fits); 0 = all good */
-static int rb_layout_bad(void)
+/* the labels of the three views for the notes held now: 0 = in the plot's width, one a row (rows 0 .. 3, the panel's
+ * y 0 .. 43), a free pixel from their own bar, the box the ink's; *forced: labels that had to sit on another bar */
+static int rb_views(uint32_t *nlab, uint32_t *forced)
 {
-    uint32_t i, k, j, q;
-    for (i = 0; i < xvl.n; i++)
-        for (k = 0; k < XEN_NP; k++) {
-            const xv_mark_t *m = &xvl.m[i][k];
-            int32_t x0, x1, pen;
-            if (m->bar < 0 || m->row == XV_NONE) continue;
-            xv_box(m, m->pen < m->bar, &x0, &x1, &pen);
-            if (pen != m->pen || x0 != m->x0 || x1 != m->x1 || x0 < XV_X0 || x1 > XV_X0 + XS_W || m->row < i ||
-                m->row >= i + XV_STAIRS || m->row >= XV_LROWS)
+    xn_label_t lab[3][XN_NOTES];
+    int32_t c16[XEN_NP], per = xen_track_partials(TSEL->p, 0, c16), edo = clamp(TSEL->p[P_E0], 1, XEN_EDO_MAX);
+    uint32_t n[3], v, i, j;
+    n[0] = xg_labels(lab[0], per, edo);
+    n[1] = xv_fund_labels(lab[1], 1);
+    n[2] = xv_fund_labels(lab[2], 0);
+    for (v = 0; v < 3u; v++)
+        for (i = 0; i < n[v]; i++) {
+            const xn_label_t *l = &lab[v][i];
+            int32_t b[4], left = l->pen < l->bar, xmin = v ? XV_X0 : XG_X0;
+            text_ink(&AF_S, l->t, b);
+            if (l->row >= XN_NOTES || l->x0 != l->pen + b[0] - 1 || l->x1 != l->pen + b[2] + 1)
                 return 1;
-            if (!(x1 == m->bar || x0 == m->bar + 1))  /* (a free pixel from its bar, either side) */
-                return 2;
-            for (j = 0; j < xvl.n; j++)
-                for (q = 0; q < XEN_NP; q++) {
-                    const xv_mark_t *o = &xvl.m[j][q];
-                    uint32_t bot = o->row == XV_NONE ? j : o->row;
-                    if (o->bar < 0 || (j == i && q == k)) continue;
-                    if (m->row >= j && m->row <= bot && o->bar >= x0 - XV_LGAP && o->bar < x1 + XV_LGAP)
-                        return 3;                 /* a bar or a tick in (or next to) the label */
-                    if (o->row != XV_NONE) {
-                        int32_t a, c, p;
-                        xv_box(o, o->pen < o->bar, &a, &c, &p);
-                        if (o->row == m->row && a < x1 + XV_LGAP && x0 - XV_LGAP < c)
-                            return 4;             /* two labels too close */
-                        if (o->row > i && o->row <= m->row && m->bar >= a - XV_LGAP && m->bar < c + XV_LGAP)
-                            return 5;             /* the bar through another label */
-                    }
-                }
+            if (left ? l->x1 != l->bar : l->x0 != l->bar + 1)
+                return 2;                         /* (a free pixel from its bar, either side) */
+            if (l->x0 < xmin || l->x1 > xmin + (v ? XS_W : XEN_DISS_W))
+                *forced += 1000u;                 /* (off the plot: counted as a fault below) */
+            for (j = 0; j < n[v]; j++)
+                if (j != i && lab[v][j].row == l->row)
+                    return 3;                     /* two labels on a row */
+            if (v == 0)                           /* DISSONANCE: the cursors through its row */
+                for (j = 0; j < n[0]; j++)
+                    if (j != i && lab[0][j].row <= l->row && lab[0][j].bar >= l->x0 - XN_GAP &&
+                        lab[0][j].bar < l->x1 + XN_GAP)
+                        ++*forced;
+            *nlab += 1u;
         }
     return 0;
 }
 static int test_xen_ratio_bars(void)
 {
-    static const char *const BELL[4] = {"1", "2.35", "3.88", "5.53"};
-    static const int32_t C4[1] = {60}, ORDER[3] = {67, 60, 64};
-    int bad = 0, ok, worst = 0;
-    uint32_t pr, k, n, t, rng = 12345u, sets = 0, labels = 0, maxl = 0;
-    int32_t c16[XEN_NP], note;
+    static const int32_t CEG[3] = {60, 64, 67}, ORDER[3] = {67, 60, 64};
+    static const uint32_t E4[6] = {10000, 15000, 12599, 102000, 240000, 1310000};
+    static const char *const T[6] = {"1", "1.5", "1.26", "10.2", "24", "131"};
+    int bad = 0, ok, fault = 0;
+    uint32_t pr, k, n, t, rng = 12345u, sets = 0, labels = 0, forced = 0;
+    int32_t c16[XEN_NP], per, edo;
     track_t keep = *TSEL;
-    char ref[16];
-    clock_t c0;
-    apply_preset_to(TSEL, 0);                     /* HARMONIC 12: the harmonics, 1 .. 16 */
-    rb_hold(C4, 1);
-    ok = xvl.n == 1u;
-    for (k = 0; k < XEN_NP; k++) {
-        char b[8];
-        fmt_int(b, (int32_t)k + 1);
-        ok &= str_eq(xvl.m[0][k].t, b);
-    }
-    ok &= xvl.m[0][0].row == 0u && xvl.m[0][0].pen > xvl.m[0][0].bar;   /* "1" on the top row, right of its bar */
-    bad += check("SPECTRUM ratio bars: HARMONIC 12 reads 1 2 3 .. 16; \"1\" on the top row, right of its bar", ok);
-    apply_preset_to(TSEL, 4);                     /* 19 BELL: S 2.351 */
-    rb_hold(C4, 1);
-    (void)xen_track_partials(TSEL->p, 0, c16);
+    xn_label_t lab[XN_NOTES];
+    char ref[16], b[8];
     ok = 1;
-    for (k = 0; k < 4u; k++)
-        ok &= str_eq(xvl.m[0][k].t, BELL[k]);
-    for (pr = 0; pr < 8u; pr++) {                 /* every preset's 16 against double precision, 5 intervals */
+    for (k = 0; k < 6u; k++) {
+        xn_ratio_text(b, E4[k]);
+        ok &= str_eq(b, T[k]);
+    }
+    for (pr = 0; pr < 8u; pr++) {                 /* every preset's steps up to 2 periods against double precision */
         apply_preset_to(TSEL, pr);
-        (void)xen_track_partials(TSEL->p, 0, c16);
-        for (t = 0; t < 5u; t++) {
-            int32_t nt[2] = {60, 60 + (int32_t)t * 5}, per = xen_track_partials(TSEL->p, 0, c16);
-            int32_t edo = clamp(TSEL->p[P_E0], 1, XEN_EDO_MAX), rel = (int32_t)t * 5 * per / edo;
-            rb_hold(nt, t ? 2u : 1u);
-            for (k = 0; k < XEN_NP; k++) {
-                rb_ref(ref, pow(2.0, (rel + c16[k]) / 19200.0));
-                if (!str_eq(xvl.m[t ? 1 : 0][k].t, ref)) {
-                    if (ok) printf("    ratio text %s, partial %u of note +%u: '%s', not '%s'\n",
-                                   XEN_PRESETS[pr].name, k + 1u, t * 5u, xvl.m[t ? 1 : 0][k].t, ref);
-                    ok = 0;
-                }
+        per = xen_track_partials(TSEL->p, 0, c16);
+        edo = clamp(TSEL->p[P_E0], 1, XEN_EDO_MAX);
+        for (t = 0; t <= 2u * (uint32_t)edo; t++) {
+            int32_t rel = (int32_t)t * per / edo;
+            char lo[16], hi[16];                  /* (on a rounding edge, within the table's 1e-6: either side) */
+            rb_ref(ref, pow(2.0, rel / 19200.0));
+            rb_ref(lo, pow(2.0, rel / 19200.0) * (1 - 2e-6));
+            rb_ref(hi, pow(2.0, rel / 19200.0) * (1 + 2e-6));
+            xn_ratio_text(b, xn_ratio_e4(rel));
+            if (!str_eq(b, ref) && !str_eq(b, lo) && !str_eq(b, hi)) {
+                if (ok) printf("    ratio text %s, %u steps: '%s', not '%s'\n", XEN_PRESETS[pr].name, t, b, ref);
+                ok = 0;
             }
         }
     }
-    bad += check("  19 BELL reads 1 2.35 3.88 5.53; every preset's ratios = double precision, 3 figures", ok);
+    bad += check("ratio labels: 3 figures, trailing zeros dropped; every preset's steps = double precision", ok);
 
-    /* right of the bar, or left at the graph's right edge: a note whose fundamental lands in the last 6 columns */
-    apply_preset_to(TSEL, 0);
-    TSEL->p[P_E0] = 7;                            /* (7 EDO: a step of 171 cents, ~3.5 columns) */
-    ok = 0;
-    for (note = 60; note < 128 && !ok; note++) {
-        int32_t one[1] = {note};
-        rb_hold(one, 1);
-        if (xvl.m[0][0].bar >= XV_X0 + XS_W - 6 && xvl.m[0][0].bar < XV_X0 + XS_W)
-            ok = xvl.m[0][0].row == 0u && xvl.m[0][0].pen < xvl.m[0][0].bar && !rb_layout_bad();
+    apply_preset_to(TSEL, 0);                     /* HARMONIC 12: C E G struck one after another */
+    per = xen_track_partials(TSEL->p, 0, c16);
+    rb_hold(CEG, 3);
+    ok = xn.n == 3u && xn.low == 0u;
+    n = xg_labels(lab, per, 12);
+    ok &= n == 3u && str_eq(lab[0].t, "1") && str_eq(lab[1].t, "1.26") && str_eq(lab[2].t, "1.5");
+    ok &= lab[0].row == 0u && lab[1].row == 1u && lab[2].row == 2u && lab[0].bar == XG_X0;
+    ok &= lab[1].bar == XG_X0 + 4 * (XEN_DISS_W - 1) / 12 && lab[2].bar == XG_X0 + 7 * (XEN_DISS_W - 1) / 12;
+    ok &= lab[0].pen > lab[0].bar && lab[1].pen > lab[1].bar && lab[2].pen > lab[2].bar;
+    n = xv_fund_labels(lab, 1);
+    ok &= n == 3u && str_eq(lab[0].t, "1") && str_eq(lab[1].t, "1.26") && str_eq(lab[2].t, "1.5") && lab[2].row == 2u;
+    ok &= lab[0].bar < lab[1].bar && lab[1].bar < lab[2].bar;
+    n = xv_fund_labels(lab, 0);
+    ok &= n == 3u && str_eq(lab[1].t, "1.26") && lab[1].row == 1u;
+    bad += check("  C E G on HARMONIC 12: 1, 1.26, 1.5 on rows 0 1 2, in DISSONANCE, SPECTRUM, SPECTROGRAM", ok);
+
+    {   /* edges: a period up sits on the graph's right edge (its label left); beyond a period: no cursor */
+        static const int32_t OCT[2] = {60, 72}, FAR[3] = {60, 64, 74}, ONE[1] = {60};
+        rb_hold(OCT, 2);
+        n = xg_labels(lab, per, 12);
+        ok = n == 2u && lab[1].bar == XG_X0 + XEN_DISS_W - 1 && lab[1].pen < lab[1].bar && str_eq(lab[1].t, "2");
+        rb_hold(FAR, 3);
+        n = xg_labels(lab, per, 12);
+        ok &= n == 2u && str_eq(lab[1].t, "1.26") && lab[1].row == 1u;
+        n = xv_fund_labels(lab, 0);
+        ok &= n == 3u && str_eq(lab[2].t, "2.24") && lab[2].row == 2u;
+        rb_hold(ONE, 1);
+        ok &= xg_labels(lab, per, 12) == 0u && xv_fund_labels(lab, 0) == 1u && str_eq(lab[0].t, "1");
+        TSEL->p[P_E0] = 7;                        /* SPECTROGRAM: a fundamental in the last columns, its label left */
+        for (k = 0, t = 0; k < 68u && !t; k++) {
+            int32_t hi[1] = {60 + (int32_t)k};
+            rb_hold(hi, 1);
+            if (xv_fund_labels(lab, 0) == 1u && lab[0].bar >= XV_X0 + XS_W - 6)
+                t = 1, ok &= lab[0].pen < lab[0].bar && lab[0].x1 <= XV_X0 + XS_W;
+        }
+        ok &= t == 1u;
+        TSEL->p[P_E0] = 12;
+        bad += check("  a period up: its label left of the edge; beyond: no cursor (a single note: SPECTRA only)", ok);
     }
-    bad += check("  at the graph's right edge the label goes left of its bar", ok);
 
-    /* the order the notes started: a staircase, the first on top; ratios to the lowest; a release closes up */
-    apply_preset_to(TSEL, 0);
-    rb_hold(ORDER, 3);
-    ok = xvl.n == 3u && xvl.note[0] == 67 && xvl.note[1] == 60 && xvl.note[2] == 64 && xvl.low == 1u;
-    ok &= str_eq(xvl.m[0][0].t, "1.5") && str_eq(xvl.m[1][0].t, "1") && str_eq(xvl.m[2][0].t, "1.26");
-    kb_chn[1] = 0;                                /* C4 up: G4 and E4 keep their order; E4 the lowest */
-    (void)xv_notes_sig();
-    ok &= xvl.n == 2u && xvl.note[0] == 67 && xvl.note[1] == 64 && xvl.low == 1u && str_eq(xvl.m[0][0].t, "1.19");
-    kb_chn[1] = 1;                                /* C4 again: the newest, the third row */
-    (void)xv_notes_sig();
-    ok &= xvl.n == 3u && xvl.note[2] == 60 && xvl.low == 2u;
-    kb_chn[5] = 1; kb_trk[5] = 0; kb_chord[5][0] = 72;   /* a 4th note: not shown (3 at most) */
-    (void)xv_notes_sig();
-    ok &= xvl.n == 3u && xvl.note[0] == 67 && xvl.note[1] == 64 && xvl.note[2] == 60;
-    {   /* the signature: the same notes and sound, the same; a knob that moves the partials, another */
-        uint32_t s0 = xv_notes_sig(), s1 = xv_notes_sig();
-        TSEL->p[P_E2] += 4;
-        ok &= s0 == s1 && xv_notes_sig() != s0;
-        TSEL->p[P_E2] -= 4;
-        ok &= xv_notes_sig() == s0;
+    rb_hold(ORDER, 3);                            /* G C E: the order they started, the ratios to the lowest */
+    n = xg_labels(lab, per, 12);
+    ok = xn.n == 3u && xn.note[0] == 67 && xn.note[1] == 60 && xn.note[2] == 64 && xn.low == 1u;
+    ok &= n == 3u && str_eq(lab[0].t, "1.5") && lab[0].row == 0u && str_eq(lab[1].t, "1") && lab[1].row == 1u &&
+          lab[2].row == 2u;
+    kb_chn[1] = 0;                                /* C4 up: G4 and E4 keep their order, E4 the lowest */
+    xn_update();
+    n = xg_labels(lab, per, 12);
+    ok &= xn.n == 2u && xn.note[0] == 67 && xn.note[1] == 64 && n == 2u && str_eq(lab[0].t, "1.19") &&
+          lab[1].row == 1u && str_eq(lab[1].t, "1");
+    kb_chn[1] = 1;                                /* C4 again: the newest */
+    xn_update();
+    ok &= xn.n == 3u && xn.note[2] == 60 && xn.low == 2u;
+    kb_chn[5] = 1; kb_trk[5] = 0; kb_chord[5][0] = 72;   /* a 4th note; a 5th: not labelled */
+    kb_chn[6] = 1; kb_trk[6] = 0; kb_chord[6][0] = 76;
+    xn_update();
+    ok &= xn.n == 4u && xn.note[3] == 72;
+    {
+        uint32_t s0 = xn_sig(TSEL->p), s1 = xn_sig(TSEL->p);
+        kb_chn[0] = 0;
+        ok &= s0 == s1 && xn_sig(TSEL->p) != s0;
     }
-    bad += check("  notes in the order they started (3 at most), ratios to the lowest, a release closes up", ok);
+    bad += check("  the order notes started (4 at most), ratios to the lowest, a release closes up, the signature", ok);
 
-    /* no overlaps: 1, 2, 3 and 4 notes (random, within 2 periods), the 8 presets and S 1.10 and 4.00 */
-    ok = 1;
+    ok = 1;                                       /* 1 .. 5 notes, the 8 presets, S 1.10 and 4.00 */
     for (pr = 0; pr < 10u && ok; pr++) {
         apply_preset_to(TSEL, pr < 8u ? pr : 0u);
-        if (pr >= 8u)                             /* (HARMONIC 12 with S 1.10, 4.00) */
+        if (pr >= 8u)
             TSEL->p[P_E2] = pr == 8u ? XEN_RATIO_MIN : XEN_RATIO_MAX;
-        for (n = 1; n <= 4u && ok; n++)
+        edo = clamp(TSEL->p[P_E0], 1, XEN_EDO_MAX);
+        for (n = 1; n <= 5u && ok; n++)
             for (t = 0; t < 60u && ok; t++) {
-                int32_t nt[4], edo = clamp(TSEL->p[P_E0], 1, XEN_EDO_MAX);
-                uint32_t j, placed = 0;
+                int32_t nt[5];
+                uint32_t j;
                 for (j = 0; j < n; j++) {
                     rng = rng * 1664525u + 1013904223u;
                     nt[j] = 36 + (int32_t)((rng >> 8) % (uint32_t)(2 * edo + 24));
                 }
                 rb_hold(nt, n);
-                worst = rb_layout_bad();
-                for (j = 0; j < xvl.n; j++)
-                    for (k = 0; k < XEN_NP; k++)
-                        placed += xvl.m[j][k].row != XV_NONE;
-                ok = !worst && xvl.n <= XV_NOTES && placed >= 1u;
+                fault = rb_views(&labels, &forced);
+                ok = !fault && forced < 1000u && xn.n <= XN_NOTES;
                 if (!ok)
-                    printf("    preset %u, %u notes (%d %d %d %d): layout fault %d\n", pr, n, nt[0], n > 1u ? nt[1] : 0,
-                           n > 2u ? nt[2] : 0, n > 3u ? nt[3] : 0, worst);
+                    printf("    preset %u, %u notes: fault %d\n", pr, n, fault);
                 sets++;
-                labels += placed;
-                if (placed > maxl) maxl = placed;
             }
     }
-    {   /* the cost of a placing (on a change of notes or sound only): 3 notes of 19 BELL */
-        static const int32_t CH[3] = {60, 66, 71};
-        double us;
-        apply_preset_to(TSEL, 4);
-        rb_hold(CH, 3);
-        c0 = clock();
-        for (t = 0; t < 2000u; t++)
-            xv_place();
-        us = (double)(clock() - c0) / CLOCKS_PER_SEC / 2000 * 1e6;
-        printf("    ratio bars: %u note sets, %.1f labels a set (at most %u); a placing %.1f us (host, 3 notes)\n",
-               sets, (double)labels / sets, maxl, us);
-    }
-    bad += check("  no label on another, a bar or a tick: 1 .. 4 notes, 8 presets, S 1.10 and 4.00", ok);
+    printf("    ratio labels: %u note sets, %u labels, %u on a cursor (no side free)\n", sets, labels, forced);
+    bad += check("  in the plot, one a row, a free pixel from their bar: 1 .. 5 notes, 8 presets, S 1.10 / 4.00", ok);
     memset(kb_chn, 0, sizeof kb_chn);
-    xvl.n = 0;
+    xn.n = 0;
     *TSEL = keep;
     return bad;
 }
