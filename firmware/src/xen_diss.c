@@ -293,7 +293,10 @@ static int xen_diss_start(const xen_diss_in *in)
     xd.step_oct = xd_mulshr(c.period_cq4, XD_COL_CQ4, 16);   /* one column: cents(R) / 223 in octaves, Q32 */
     st = xd_mulshr(c.stretch_cq4, XD_OCT24_CQ4, 8);           /* log2(S), Q24 */
     for (i = 0; i < XEN_DISS_NP; i++) {
+        int32_t sh = c.shift_cq4[i];
+        uint32_t m = xd_mulshr((uint32_t)(sh < 0 ? -sh : sh), XD_OCT24_CQ4, 16);   /* (ALT's move: octaves Q16) */
         xd.pitch[i] = xd_mulshr(XD_LOG2N[i + 1], st, 24);
+        xd.pitch[i] = sh >= 0 ? xd.pitch[i] + m : xd.pitch[i] > m ? xd.pitch[i] - m : 0u;
         xd.lo_f[i] = xd_freq(c.f0_q8, xd.pitch[i]);
         xd_scale(xd.lo_f[i], &xd.lo_s[i], &xd.lo_lim[i]);
     }

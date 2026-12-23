@@ -10526,6 +10526,15 @@ static int test_xenosynth(void)
         midi_cc_set(TSEL, P_E1, 0);
         ok &= TSEL->p[P_E6] == 1 && TSEL->p[P_E1] == XEN_RATIO_MIN;
         bad += check("  LOCK on, a MIDI CC to S: LOCK off; to R: LOCK stays", ok);
+        midi_cc_map(TSEL, 71, 64);                /* CC71 (resonance, timbre): XEN's SKEW, 64 its 0 */
+        ok = TSEL->p[P_E7] == 0;
+        midi_cc_map(TSEL, 71, 127);
+        ok &= TSEL->p[P_E7] == XEN_ASYM_MAX;
+        midi_cc_map(TSEL, 71, 0);
+        ok &= TSEL->p[P_E7] == -XEN_ASYM_MAX;
+        midi_cc_map(TSEL, 71, 64);
+        ok &= TSEL->p[P_E7] == 0;
+        bad += check("  MIDI CC71: SKEW (0 -90 %, 64 0, 127 +90 %)", ok);
         TSEL->p[P_E0] = 12;
         TSEL->p[P_E1] = 0;
         TSEL->p[P_E2] = 0;
@@ -10537,7 +10546,11 @@ static int test_xenosynth(void)
     bpm = song.g[G_BPM];
     turn(EN_SELECT, 1);
     ok = xen_home_pg == 1u && home_param(0, &vp) && vp == &TSEL->p[P_E4] && home_param(1, &vp) &&
-         vp == &TSEL->p[P_E6] && home_param(2, &vp) && vp == &TSEL->p[P_E7] && song.g[G_BPM] == bpm && ui.home;
+         vp == &TSEL->p[P_E6] && home_param(2, &vp) && vp == &TSEL->p[P_E5] && home_param(3, &vp) &&
+         vp == &TSEL->p[P_E7] && song.g[G_BPM] == bpm && ui.home;
+    turn(EN_SELECT, 1);
+    ok &= xen_home_pg == 2u && ui.home && str_eq(home_param(0, &vp)->label, "DICE") && vp == &xen_dice_req[song.sel] &&
+          home_param(1, &vp)->min == home_param(1, &vp)->max && home_param(3, &vp)->min == home_param(3, &vp)->max;
     turn(EN_SELECT, 1);
     ok &= !ui.home && cur_page()->graph == GR_TRK;   /* (then Felucca's round: MIXER, CLOCK, HOME) */
     turn(EN_SELECT, 1);
@@ -10550,10 +10563,83 @@ static int test_xenosynth(void)
     turn(EN_SELECT, -1);
     ok &= !ui.home && cur_page()->graph == GR_TRK;
     turn(EN_SELECT, -1);
+    ok &= ui.home && xen_home_pg == 2u;
+    turn(EN_SELECT, -1);
     ok &= ui.home && xen_home_pg == 1u;
     turn(EN_SELECT, -1);
     ok &= ui.home && xen_home_pg == 0u && song.g[G_BPM] == bpm;
-    bad += check("SELECT on HOME: XEN's page 2 (TILT LOCK DICE), MIXER, CLOCK, page 1; left the other way; no tempo", ok);
+    bad += check("SELECT on HOME: XEN's page 2 (TILT LOCK ALT SKEW), page 3 (DICE), MIXER, CLOCK, page 1; left the "
+                 "other way; no tempo", ok);
+    {   /* page 2: ALT moves the even partials (the graph and the voices follow), SKEW skews the voices' sines, 0 the
+         * plain ones; page 3: DICE rolls (nothing recorded, no parameter), springs back */
+        int32_t a[XEN_NP], b[XEN_NP], o[2u * CTL];
+        int16_t before[8];
+        uint32_t v, j;
+        const xen_v_t *x;
+        go_home();
+        frames(64);
+        (void)xen_track_partials(TSEL->p, 0, a);
+        turn(EN_SELECT, 1);
+        frames(64);
+        ok = !strncmp(ui.col[2], "ALT|0|", 6) && !strncmp(ui.col[3], "SKEW|0|", 7);
+        n = xen_diss_serial();
+        turn(EN_K1 + 2u, 10);                     /* KNOB 3: ALT +20 % (short-long) */
+        frames(64);
+        (void)xen_track_partials(TSEL->p, 0, b);
+        ok &= TSEL->p[P_E5] == 10 && !strncmp(ui.col[2], "ALT|+20|", 8) && xen_diss_serial() != n;
+        for (j = 0; j < XEN_NP; j++)                /* (the curve's partials are the voices': octaves Q16) */
+            ok &= (j % 2u ? b[j] < a[j] : b[j] == a[j]) && abs((int32_t)xd.pitch[j] - b[j] * 1024 / 300) <= 2;
+        bad += check("  page 2 KNOB 3: ALT +20 %, partials 2, 4 .. 16 lower (short-long), 1, 3 .. as they were; the "
+                     "dissonance curve recomputed with them", ok);
+        turn(EN_K1 + 2u, -20);                    /* left of 0: long-short */
+        frames(64);
+        (void)xen_track_partials(TSEL->p, 0, b);
+        ok = TSEL->p[P_E5] == -10 && !strncmp(ui.col[2], "ALT|-20|", 8) && b[1] > a[1] && b[2] == a[2];
+        bad += check("  ALT -20 %: partial 2 higher (long-short)", ok);
+        TSEL->p[P_E5] = 0;
+        frames(64);
+        key_down(7);
+        for (j = 0; j < 4u; j++)
+            mix_block(o, CTL);
+        for (v = 0; v < NVOICE && !(TSEL->v[v].active && TSEL->v[v].gate); v++)
+            ;
+        x = &xen_of(TSEL)->v[v % NVOICE];
+        turn(EN_K1 + 3u, 15);                     /* KNOB 4: SKEW +30 % */
+        frames(64);
+        mix_block(o, CTL);
+        ok = v < NVOICE && TSEL->p[P_E7] == 15 && !strncmp(ui.col[3], "SKEW|+30|", 9) && x->sk[0] == 15;
+        turn(EN_K1 + 3u, -15);
+        frames(64);
+        mix_block(o, CTL);
+        for (j = 0; j < XEN_NP; j++)
+            ok &= x->sk[j] == 0;
+        key_up(7);
+        bad += check("  page 2 KNOB 4: SKEW +30 % on the sounding voice; back to 0: every partial a plain sine again", ok);
+        turn(EN_SELECT, 1);
+        frames(64);
+        memcpy(before, &TSEL->p[P_E0], sizeof before);
+        n = motion_count(TSEL);
+        ok = xen_home_pg == 2u && !strncmp(ui.col[0], "DICE|-|", 7) && !strncmp(ui.col[1], "||", 2) &&
+             !strncmp(ui.col[3], "||", 2);
+        turn(EN_K1, 1);                           /* KNOB 1 on page 3: ROLL */
+        ok &= xen_dice_req[song.sel] == 1;
+        xen_block(TSEL);                          /* (the track's next audio block)*/
+        frames(64);
+        ok &= xen_dice_req[song.sel] == 0 && memcmp(before, &TSEL->p[P_E0], sizeof before) && motion_count(TSEL) == n &&
+              !strncmp(ui.col[0], "DICE|-|", 7);
+        memcpy(before, &TSEL->p[P_E0], sizeof before);
+        turn(EN_K1, -1);                          /* NUDGE */
+        xen_block(TSEL);
+        frames(64);
+        ok &= xen_dice_req[song.sel] == 0 && memcmp(before, &TSEL->p[P_E0], sizeof before);
+        turn(EN_K1 + 1u, 3);                      /* an empty card: nothing */
+        frames(64);
+        ok &= xen_none_v == 0;
+        bad += check("  page 3: DICE ROLL and NUDGE change the sound, spring back, record nothing; the other cards empty", ok);
+        apply_preset_to(TSEL, 0);
+        go_home();
+        frames(200);
+    }
     press(B_ENV);
     ok = !ui.home && str_eq(cur_page()->title, "ENV");
     turn(EN_SELECT, 1);

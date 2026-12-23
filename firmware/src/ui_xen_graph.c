@@ -110,7 +110,8 @@ static uint32_t xen_graph_sig(void)
     uint32_t h, n, i;
     uint8_t nt[XG_KEYS];
     in.period_cq4 = (uint32_t)per;
-    in.stretch_cq4 = (uint32_t)c16[1];                   /* partial 2 over partial 1: S, or R with LOCK (as xen_setup) */
+    in.stretch_cq4 = (uint32_t)xen_track_stretch(t->p);  /* S, or R with LOCK (as xen_setup) */
+    xen_track_shift(t->p, in.shift_cq4);                 /* ALT's moves: the curve has the partials the voices play */
     /* the root: ROOT steps above C4, in octaves Q16 (1/16 cent x 2^16 / 19200) */
     in.f0_q8 = xd_freq(XEN_DISS_F0_C4, root * (uint32_t)per / edo * 1024u / 300u);
     xen_diss_start(&in);                                 /* (the same inputs: nothing) */

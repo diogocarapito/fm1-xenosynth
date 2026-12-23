@@ -1776,8 +1776,12 @@ static const param_desc_t *home_param(uint32_t k, int16_t **vp)
 {
     uint32_t id = home_levels() ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
 #if FELUCCA_XENOSYNTH
-    if (xen_home_on())                           /* XEN: the HOME page SELECT is on (page 1 = its .knob) */
+    if (xen_home_on()) {                         /* XEN: the HOME page SELECT is on (page 1 = its .knob) */
+        const param_desc_t *xd;
         id = XEN_HOME_PAGES[xen_home_pg % XEN_HOME_NPAGES][k & 3u];
+        if ((xd = xen_home_card(home_trk(k), id, vp)))
+            return xd;                           /* (DICE, an empty card: no parameter) */
+    }
 #endif
     *vp = &home_trk(k)->p[id];
     return track_desc(home_trk(k), id);

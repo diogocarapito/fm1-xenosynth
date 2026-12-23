@@ -27,8 +27,9 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
   axis, each labelled with its frequency and amplitude ratio to the fundamental; with a key held they fall with
   the decay) → **SCOPE** → **SPECTRUM** (with keys held, marks at the notes' 16 partials) → **SPECTROGRAM** (a
   scrolling waterfall) → back.
-- **SELECT**: page 2 of HOME (spectral tilt, LOCK *S* = *R*, DICE: a random sound), then MIXER and CLOCK; on other
-  pages, the next page. The tempo: GLO + SELECT, or CLOCK.
+- **SELECT**: page 2 of HOME (spectral tilt, LOCK *S* = *R*, **ALT**: the gaps between partials alternate
+  short-long or long-short, **SKEW**: each sine's cycle a short tall half and a long shallow one), page 3 (**DICE**:
+  a random sound), then MIXER and CLOCK; on other pages, the next page. The tempo: GLO + SELECT, or CLOCK.
 - **PRESETS**: the eight XEN tunings (HARMONIC 12, BOHLEN PIERCE, 19 BELL …), then your saved XEN sounds;
   DRUM kits on track 4. **ALGORITHM**: the track.
 - **OCT− / OCT+** move the keys by one period; each key is one step. **SCL** and **EDIT** work as in Felucca.
@@ -45,6 +46,10 @@ the curve's dips (the accented ticks, counted under the graph) are the intervals
      alt="HOME, OVERTONES: 19 BELL with a key held a quarter second, the upper partials decayed under their start">
 <img src="docs/xenosynth/screens/home_spectrum_19_bell.png" width="240"
      alt="HOME, SPECTRUM: 19 BELL's stretched partials as separate peaks, the marks above where XEN puts them">
+<img src="docs/xenosynth/screens/home_overtones_alt.png" width="240"
+     alt="HOME page 2, OVERTONES: ALT +40 %, every second partial moved down, the gaps short-long">
+<img src="docs/xenosynth/screens/home_scope_skew.png" width="240"
+     alt="HOME page 2, SCOPE: SKEW +60 %, each cycle a short tall up half and a long shallow down half">
 
 The design is [docs/xenosynth/SPEC.md](docs/xenosynth/SPEC.md), the engine [docs/XEN.md](docs/XEN.md).
 <br clear="right">

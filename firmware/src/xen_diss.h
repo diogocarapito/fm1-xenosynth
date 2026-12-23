@@ -29,6 +29,8 @@
 typedef struct {
     uint32_t period_cq4;                /* cents(R), 1/16 cent (the engine's unit): 2:1 = 19200 */
     uint32_t stretch_cq4;               /* cents(S), 1/16 cent: partial n at f x n ^ log2(S); harmonic = 19200 */
+    int32_t shift_cq4[XEN_DISS_NP];     /* partial n + 1 moved from there, 1/16 cent (XEN's ALT: eng_xen.h
+                                         * xen_track_shift; all 0: the plain series) */
     uint32_t f0_q8;                     /* the reference (track root), Hz Q8: C4 = 66976 (XEN_DISS_F0_C4) */
     uint16_t level[XEN_DISS_NP];        /* partial n + 1's level at note start, Q15 (any scale: the curve is
                                          * normalised; xen_diss_levels makes n ^ -p summing to 1) */

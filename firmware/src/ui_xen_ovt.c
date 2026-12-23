@@ -222,6 +222,7 @@ static uint32_t xo_sig(void)
     key = 0x584F56u;
     key = (key ^ (uint32_t)(p[P_E6] ? p[P_E1] : p[P_E2]) * 2654435761u) * 16777619u;
     key = (key ^ ((uint32_t)p[P_E4] | (uint32_t)L.bot << 8 | (uint32_t)L.text << 16)) * 16777619u;
+    key = (key ^ (uint32_t)(p[P_E5] & 0xFF)) * 16777619u;          /* (ALT moves the even partials) */
     key = (key ^ (uint32_t)(t - trk)) * 16777619u;
     fresh = key != xo.key;
     if (fresh) {

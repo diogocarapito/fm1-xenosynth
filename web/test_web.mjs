@@ -475,8 +475,9 @@ function mockTables() {
       if (got[0] !== txt.replace(/^\./, "0.") || got[1] !== unit) xd.push([k, v, txt, unit, got]);
     }
     xd.slice(0, 5).forEach((x) => console.log("  XENFMT " + JSON.stringify(x)));
-    ok(xi > 0 && !xd.length && E.fmtValue(ed[2], 0)[0] === "HARM" && E.fmtValue(ed[1], 73)[0] === "3.000",
-       `editor: XEN values == firmware (${fw.XENFMT.length} values: ratios, HARM, EDO, %, tilt, DICE)`);
+    ok(xi > 0 && !xd.length && E.fmtValue(ed[2], 0)[0] === "HARM" && E.fmtValue(ed[1], 73)[0] === "3.000" &&
+       E.fmtValue(ed[5], 20).join(" ") === "+40 %" && E.fmtValue(ed[7], -45).join(" ") === "-90 %",
+       `editor: XEN values == firmware (${fw.XENFMT.length} values: ratios, HARM, EDO, %, tilt, ALT, SKEW)`);
   }
 }
 

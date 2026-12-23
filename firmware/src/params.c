@@ -443,7 +443,11 @@ static void param_format(const param_desc_t *d, int32_t v, char *val, const char
                 fmt_fix(val, xen_ratio_milli(v), 3);
             else if (d->unit == XEN_UNIT_TILT)        /* XEN's spectral tilt p = 0.05 x the value */
                 fmt_fix(val, v * 5, 2);
-            else
+            else if (d->unit == XEN_UNIT_ASYM) {      /* XEN's ALT and SKEW: 2 % a step, signed (+40 short-long) */
+                fmt_int(val + (v > 0), v * 2);
+                if (v > 0)
+                    val[0] = '+';
+            } else
 #endif
             fmt_int(val, v);
         }

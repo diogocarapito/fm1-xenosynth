@@ -8,9 +8,13 @@
  *   levels  xen_partials' starting levels against n ^ -p (within 0.1 dB), summing to 1, and the voices' own levels
  *   decay   each partial's level over time against e ^ (-(n - 1) k t), within 0.1 dB
  *   keys    one key one step, OCT UP / DOWN one period
- *   dice    RANDOM and MUTATE change the values within their ranges and spring back to 0
+ *   alt     ALT's alternating gaps: every partial's pitch against C4 x R ^ (steps / EDO) x m ^ log2(S), m = n - alt / 50
+ *           for an even n, within 0.5 cent; the gaps short-long right of 0, long-short left, the partials in order
+ *   skew    SKEW's cycles, one partial alone: the up half's share of the cycle, no DC, the taller half's peak the plain
+ *           sine's, the halves' peaks d / (1 - d); 0 the plain sine (the fast path); the alias rule on high partials
+ *   dice    ROLL and NUDGE change the values within their ranges and spring back to 0; ALT and SKEW now and then
  *   text    the value display (2.000, HARM, 3.000, 12 EDO, 16 %)
- *   renders every factory preset: a run over one period, two chords; WAVs in the folder given
+ *   renders every factory preset: a run over one period, two chords; and three with ALT and SKEW; WAVs in the folder
  *   build/host/xen_test [WAV_DIR] */
 #define main hostsim_main
 #include "hostsim.c"
@@ -117,7 +121,10 @@ static void test_ranges(void)
             CHECK(d->min == LO[k] && d->max == HI[k] && d->def == DEF[k], "ranges: %s %d..%d default %d, the spec "
                   "%d..%d default %d", d->label, d->min, d->max, d->def, LO[k], HI[k], DEF[k]);
     }
-    CHECK(ENG_XEN.edit[5].min == 0 && ENG_XEN.edit[5].max == 0, "ranges: E5 (was PARTS) is unused");
+    CHECK(ENG_XEN.edit[5].min == -XEN_ASYM_MAX && ENG_XEN.edit[5].max == XEN_ASYM_MAX && ENG_XEN.edit[5].def == 0 &&
+          !strcmp(ENG_XEN.edit[5].label, "ALT"), "ranges: E5 is not ALT -45..45, 0");
+    CHECK(ENG_XEN.edit[7].min == -XEN_ASYM_MAX && ENG_XEN.edit[7].max == XEN_ASYM_MAX && ENG_XEN.edit[7].def == 0 &&
+          !strcmp(ENG_XEN.edit[7].label, "SKEW"), "ranges: E7 is not SKEW -45..45, 0");
     CHECK(ENG_XEN.knob[0] == P_E1 && ENG_XEN.knob[1] == P_E0 && ENG_XEN.knob[2] == P_E2 && ENG_XEN.knob[3] == P_E3,
           "ranges: HOME knobs 1..4 are not R, EDO, S, k");
     CHECK(ENG_XEN.npresets == NELEM(P), "ranges: %u presets, the spec 8", (unsigned)ENG_XEN.npresets);
@@ -129,6 +136,8 @@ static void test_ranges(void)
         for (k = 0; k < 8u; k++)
             CHECK(pr->e[k] >= ENG_XEN.edit[k].min && pr->e[k] <= ENG_XEN.edit[k].max, "presets: %s E%u %d out of range",
                   pr->name, k, pr->e[k]);
+        CHECK(pr->e[5] == 0 && pr->e[7] == 0, "presets: %s has ALT %d, SKEW %d (the factory sounds are plain)", pr->name,
+              pr->e[5], pr->e[7]);
     }
     printf("xen_test: ranges: page 1 and 2, the HOME knobs and the 8 presets as the spec\n");
 }
@@ -189,7 +198,7 @@ static void test_levels(void)
         uint16_t lvl[XEN_NP];
         int32_t c16[XEN_NP], sum = 0;
         double p = 0.05 * TV[i], tot = 0;
-        xen_partials((int32_t)i * 17 - 61, TV[i], lvl, c16);          /* (S: across the range) */
+        xen_partials((int32_t)i * 17 - 61, TV[i], 0, lvl, c16);          /* (S: across the range) */
         for (k = 1; k <= 16u; k++)
             tot += pow(k, -p);
         for (k = 0; k < 16u; k++) {
@@ -274,6 +283,204 @@ static void test_decay(void)
     printf("xen_test: decay: k 1.9, 6.0, 12 / s, every partial within %+.3f dB of e^-(n-1)kt\n", worst);
 }
 
+/* ALT: the even partials at index n - alt / 50; every partial within 0.5 cent; the gaps alternate, in the order the
+ * knob's side says (right: short-long from partial 1), and add up to two steps a pair, so S's stretch is kept */
+static void test_alt(void)
+{
+    static const struct { int edo, oct, ovtn, lock, step, alt; } C[] = {
+        {12, 0, 0, 0, 0, 20}, {12, 0, 0, 0, -12, -20}, {12, 0, 0, 0, 5, 45}, {12, 0, 0, 0, 0, -45}, {19, 0, 56, 0, 11, 7},
+        {13, 73, 73, 0, 4, -33}, {13, 73, 0, 1, -4, 12}, {7, -9, -9, 0, 9, 1}, {72, 0, 93, 0, 20, -1}, {5, -61, -61, 0, 2, 30},
+    };
+    uint32_t i, k, np = 0;
+    double worst = 0;
+    for (i = 0; i < NELEM(C); i++) {
+        track_t *t = &trk[0];
+        int32_t c16[XEN_NP];
+        double ov = spec_ratio(C[i].lock ? C[i].oct : C[i].ovtn), a = C[i].alt / 50.0;
+        host_tracks_init();
+        host_preset(t, ENGI_XEN, 0);
+        dry(t);
+        t->p[P_E0] = (int16_t)C[i].edo;
+        t->p[P_E1] = (int16_t)C[i].oct;
+        t->p[P_E2] = (int16_t)C[i].ovtn;
+        t->p[P_E6] = (int16_t)C[i].lock;
+        t->p[P_E5] = (int16_t)C[i].alt;
+        (void)xen_track_partials(t->p, 0, c16);
+        for (k = 1; k < XEN_NP; k++) {
+            double m = k + 1.0 - (k % 2u ? a : 0);          /* partial k + 1's index: even ones move */
+            CHECK(c16[k] > c16[k - 1], "alt %d: partial %u is not above partial %u", C[i].alt, k + 1, k);
+            double e = log2(m) * xen_ratio_c16(C[i].lock ? C[i].oct : C[i].ovtn);   /* (S as the table has it) */
+            CHECK(fabs(c16[k] - e) <= 1.0, "alt %d: xen_partials' partial %u at %d / 16 ct, expected %.2f", C[i].alt,
+                  k + 1, (int)c16[k], e);
+        }
+        if (C[i].alt) {                          /* the first gap (in steps of the series) short right of 0, long left */
+            double g1 = 2 - a - 1, g2 = 3 - (2 - a);
+            CHECK(C[i].alt > 0 ? g1 < g2 : g1 > g2, "alt %d: the gaps are not %s", C[i].alt, C[i].alt > 0 ?
+                  "short-long" : "long-short");
+        }
+        render(CTL, 0);
+        input_on(t, (uint32_t)(60 + C[i].step), 100);
+        render(4 * CTL, 0);
+        for (k = 0; k < 16u; k++) {
+            double m = k + 1.0 - ((k + 1u) % 2u ? 0 : a);
+            double e = expect_hz(C[i].edo, C[i].oct, C[i].step) * pow(m, log2(ov)), f, ct;
+            if (e > 12000)
+                break;
+            f = partial_hz(k, e);
+            ct = 1200 * log2(f / e);
+            np++;
+            if (fabs(ct) > fabs(worst))
+                worst = ct;
+            CHECK(fabs(ct) < 0.5, "alt: %d EDO, R %.3f, S %.3f%s, ALT %d, step %d, partial %u: %.3f Hz, expected %.3f "
+                  "(%+.2f ct)", C[i].edo, spec_ratio(C[i].oct), ov, C[i].lock ? " LOCK" : "", C[i].alt, C[i].step,
+                  k + 1, f, e, ct);
+        }
+        input_off(t, (uint32_t)(60 + C[i].step));
+        render(FS, 0);
+    }
+    {   /* ALT 0 is the plain series exactly, and xen_track_shift is ALT's move */
+        int16_t p[P_COUNT] = {0};
+        int32_t a[XEN_NP], b[XEN_NP], sh[XEN_NP];
+        p[P_E2] = 56;
+        p[P_E4] = 12;
+        (void)xen_track_partials(p, 0, a);
+        xen_partials(56, 12, 0, 0, b);
+        CHECK(!memcmp(a, b, sizeof a), "alt 0: the partials moved");
+        for (k = 0; k < XEN_NP; k++)
+            CHECK(b[k] == xen_c16(XEN_LOG2N_Q16[k + 1], (uint32_t)xen_ratio_c16(56)), "alt 0: partial %u", k + 1);
+        p[P_E5] = 25;
+        (void)xen_track_partials(p, 0, a);
+        xen_track_shift(p, sh);
+        for (k = 0; k < XEN_NP; k++)
+            CHECK(a[k] == b[k] + sh[k] && (k % 2u ? sh[k] < 0 : sh[k] == 0), "alt: xen_track_shift's partial %u", k + 1);
+    }
+    printf("xen_test: alt: %u notes, %u partials with ALT -90..+90 %%, worst %+.3f ct; gaps short-long right of 0\n",
+           (unsigned)NELEM(C), np, worst);
+}
+
+/* one partial of a voice alone (the others silent), n samples of xen_render's output for SKEW value sk; *inc its phase
+ * step (the phase starts at 0) */
+static void skew_wave(int sk, uint32_t note, int32_t *out, uint32_t n, uint32_t *inc)
+{
+    track_t *t = &trk[0];
+    voice_t *v = &t->v[0];
+    xen_v_t *x = &xen_of(t)->v[0];
+    vmod_t m;
+    uint32_t i, k;
+    host_tracks_init();
+    host_preset(t, ENGI_XEN, 7);                     /* ORGAN 31: no decay */
+    t->p[P_E3] = 0;
+    t->p[P_E7] = (int16_t)sk;
+    memset(v, 0, sizeof *v);
+    v->note = (uint8_t)note;
+    v->active = v->gate = 1;
+    v->pitch16 = v->pitch_cur = 960;
+    memset(x, 0, sizeof *x);
+    xen_setup(t, v, x, 1);
+    x->n = 1;                                        /* partial 1 only */
+    x->g[0] = 16384;
+    x->tx[0] = 0;
+    x->norm = 16384;
+    for (k = 1; k < XEN_NP; k++)
+        x->g[k] = 0;
+    memset(&m, 0, sizeof m);
+    m.pitch16 = v->pitch16;
+    m.amp0 = m.amp1 = 32767;
+    *inc = pitch_inc((uint32_t)x->p16[0]);
+    *inc += (uint32_t)((int32_t)(*inc >> 12) * x->fine[0]);
+    for (i = 0; i + CTL <= n; i += CTL) {
+        memset(out + i, 0, CTL * sizeof *out);
+        xen_render(t, v, out + i, CTL, &m);
+    }
+    memset(v, 0, sizeof *v);                         /* (the voice free again for the tests after) */
+}
+
+/* SKEW: the up half takes (1 - s / 50) / 2 of the cycle; no DC; the taller half peaks at the plain sine's level and the
+ * other at d / (1 - d) of it; 0 is the plain sine (no skew on any partial: the fast path); the alias rule */
+static void test_skew(void)
+{
+    static const int SK[] = {0, 5, 20, 45, -12, -45};
+    static int32_t w[1 << 15];
+    uint32_t i, j, n = 1u << 15, inc;
+    int32_t peak0 = 0;
+    double worst = 0;
+    for (i = 0; i < NELEM(SK); i++) {
+        double d = 0.5 * (1 - SK[i] / 50.0), sum = 0, dc, duty, pos, up = 0;
+        int32_t hi = 0, lo = 0;
+        uint32_t a = 0, b = 0;
+        double err = 0, ref = 0;
+        skew_wave(SK[i], 60, w, n, &inc);
+        for (j = 1; j < n; j++)                      /* whole cycles: first to last upward zero crossing */
+            if (w[j - 1] < 0 && w[j] >= 0) {
+                if (!a)
+                    a = j;
+                b = j;
+            }
+        for (j = a; j < b; j++) {
+            sum += w[j];
+            up += w[j] > 0 ? 1 : w[j] < 0 ? 0 : 0.5;   /* (a sample at 0 half each side) */
+            hi = w[j] > hi ? w[j] : hi;
+            lo = w[j] < lo ? w[j] : lo;
+        }
+        dc = sum / (b - a) / (hi > -lo ? hi : -lo);
+        for (j = 0; j < n; j++) {                    /* against the ideal shape at the same phase */
+            double ph = (double)(uint32_t)(j * inc) / 4294967296.0, pk = hi > -lo ? hi : -lo, y;
+            y = ph < d ? sin(M_PI * ph / d) : -(d / (1 - d)) * sin(M_PI * (ph - d) / (1 - d));
+            if (SK[i] < 0)                           /* (the up half the long one: its level d' / (1 - d')) */
+                y = ph < d ? ((1 - d) / d) * sin(M_PI * ph / d) : -sin(M_PI * (ph - d) / (1 - d));
+            y *= pk;
+            err += (w[j] - y) * (w[j] - y);
+            ref += y * y;
+        }
+        err = 10 * log10(err / ref + 1e-30);
+        worst = err > worst || !i ? err : worst;
+        CHECK(err < -55, "skew %d: %.1f dB from the ideal shape (16-bit phases in a half)", SK[i], err);
+        duty = up / (b - a);
+        pos = (double)hi / -lo;
+        if (!SK[i])
+            peak0 = hi;
+        CHECK(fabs(duty - d) < 0.004, "skew %d: the up half %.4f of the cycle, expected %.4f", SK[i], duty, d);
+        CHECK(fabs(dc) < 0.002, "skew %d: DC %.4f of the peak", SK[i], dc);
+        CHECK(fabs((hi > -lo ? hi : -lo) - peak0) <= peak0 / 200, "skew %d: the taller half peaks at %d, the sine at %d",
+              SK[i], hi > -lo ? hi : -lo, peak0);
+        CHECK(fabs(pos - (1 - d) / d) < 0.01 * ((1 - d) / d > 1 ? (1 - d) / d : 1), "skew %d: up / down peaks %.3f, "
+              "expected %.3f", SK[i], pos, (1 - d) / d);
+        printf("xen_test: skew %+3d: up half %.4f of the cycle (%.4f), DC %+.5f, peaks %d / %d, %.1f dB from the ideal\n",
+               SK[i], duty, d, dc, hi, lo, err);
+    }
+    {   /* SKEW 0 takes the plain sine's path on every partial; the alias rule: full skew low, less higher, none up high */
+        track_t *t = &trk[0];
+        xen_v_t *x;
+        uint32_t k, v;
+        int prev = 99;
+        host_tracks_init();
+        host_preset(t, ENGI_XEN, 7);
+        render(CTL, 0);
+        input_on(t, 36, 100);
+        render(CTL, 0);
+        for (v = 0; v < NVOICE && !t->v[v].active; v++)
+            ;
+        x = &xen_of(t)->v[v];
+        for (k = 0; k < x->n; k++)
+            CHECK(x->sk[k] == 0, "skew 0: partial %u skewed", k + 1);
+        t->p[P_E7] = 45;
+        render(CTL, 0);
+        for (k = 0; k < x->n; k++) {
+            double f = 261.6255653 * pow(2.0, (36 - 60) / 31.0) * (k + 1);   /* ORGAN 31: 31 EDO, harmonic */
+            double lim = 50 * (1 - 12 * f / FS);
+            lim = lim < 0 ? 0 : lim > 45 ? 45 : lim;
+            CHECK(x->sk[k] <= prev && fabs(x->sk[k] - lim) <= 1.5, "skew alias rule: partial %u at %.0f Hz skewed %d, "
+                  "expected %.1f", k + 1, f, x->sk[k], lim);
+            prev = x->sk[k];
+        }
+        t->p[P_E7] = -30;
+        render(CTL, 0);
+        CHECK(x->sk[0] == -30, "skew: left of 0 (%d)", x->sk[0]);
+        input_off(t, 36);
+        render(FS, 0);
+    }
+}
+
 static void test_keys(void)
 {
     track_t *t = &trk[0];
@@ -295,16 +502,16 @@ static void test_keys(void)
 static void test_dice(void)
 {
     track_t *t = &trk[0];
-    int16_t before[7];
+    int16_t before[8];
     uint32_t r, k, changed = 0;
     host_tracks_init();
     host_preset(t, ENGI_XEN, 0);
     for (r = 0; r < 200; r++) {
         memcpy(before, &t->p[P_E0], sizeof before);
-        t->p[P_E7] = (r % 3u) ? 1 : -1;
+        xen_dice_req[0] = (int16_t)((r % 3u) ? 1 : -1);
         render(CTL, 0);
-        CHECK(t->p[P_E7] == 0, "dice: DICE springs back to 0");
-        for (k = 0; k < 7u; k++) {
+        CHECK(xen_dice_req[0] == 0, "dice: DICE springs back to 0");
+        for (k = 0; k < 8u; k++) {
             const param_desc_t *d = &ENG_XEN.edit[k];
             CHECK(t->p[P_E0 + k] >= d->min && t->p[P_E0 + k] <= d->max, "dice: %s %d out of %d..%d", d->label,
                   t->p[P_E0 + k], d->min, d->max);
@@ -312,7 +519,21 @@ static void test_dice(void)
         changed += memcmp(before, &t->p[P_E0], sizeof before) != 0;
     }
     CHECK(changed > 190, "dice: only %u of 200 detents changed the sound", changed);
-    printf("xen_test: dice: 200 detents, %u changed the sound, all in range\n", changed);
+    {   /* ROLL: ALT about one roll in four, SKEW one in five and within +-24 %; the factory sound plain until then */
+        uint32_t alt = 0, skew = 0, rolls = 400;
+        for (r = 0; r < rolls; r++) {
+            xen_dice_req[0] = 1;
+            render(CTL, 0);
+            alt += t->p[P_E5] != 0;
+            skew += t->p[P_E7] != 0;
+            CHECK(abs(t->p[P_E5]) <= 20 && abs(t->p[P_E7]) <= 12, "dice: ROLL made ALT %d, SKEW %d", t->p[P_E5],
+                  t->p[P_E7]);
+        }
+        CHECK(alt * 100u >= rolls * 18u && alt * 100u <= rolls * 32u && skew * 100u >= rolls * 13u &&
+              skew * 100u <= rolls * 27u, "dice: ALT in %u, SKEW in %u of %u rolls", alt, skew, rolls);
+        printf("xen_test: dice: 200 detents, %u changed the sound, all in range; ALT in %u, SKEW in %u of %u rolls\n",
+               changed, alt, skew, rolls);
+    }
 }
 
 /* DICE leaves LOCK as the user set it (it used to turn it on in four rolls of ten, and KNOB 3 then did nothing heard);
@@ -327,18 +548,18 @@ static void test_dice_lock(void)
         int16_t lock = (int16_t)(seed & 1u);
         t->p[P_E6] = lock;
         xen_of(t)->rng = seed * 2654435761u;
-        t->p[P_E7] = 1;                                              /* ROLL */
+        xen_dice_req[0] = 1;                                         /* ROLL */
         render(CTL, 0);
         CHECK(t->p[P_E6] == lock, "dice lock: ROLL (seed %u) changed LOCK %d -> %d", seed, lock, t->p[P_E6]);
         matched += t->p[P_E2] == t->p[P_E1];
         rolls++;
         if (t->p[P_E2] == t->p[P_E1]) {
-            t->p[P_E7] = -1;                                         /* NUDGE: still matched, LOCK as it was */
+            xen_dice_req[0] = -1;                                    /* NUDGE: still matched, LOCK as it was */
             render(CTL, 0);
             CHECK(t->p[P_E2] == t->p[P_E1] && t->p[P_E6] == lock, "dice lock: NUDGE (seed %u) unmatched S or "
                   "changed LOCK", seed);
         } else {
-            t->p[P_E7] = -1;
+            xen_dice_req[0] = -1;
             render(CTL, 0);
             CHECK(t->p[P_E6] == lock, "dice lock: NUDGE (seed %u) changed LOCK", seed);
         }
@@ -370,7 +591,8 @@ static void test_text(void)
         {1, 0, "2.000", ""}, {1, 73, "3.000", ""}, {1, 93, "4.000", ""}, {1, -61, "1.100", ""}, {1, 1, "2.006", ""},
         {2, 0, "HARM", ""}, {2, 8, "2.047", ""}, {2, -9, "1.949", ""}, {2, 56, "2.351", ""},
         {0, 12, "12", "EDO"}, {0, 72, "72", "EDO"}, {3, 20, "16", "%"}, {3, 0, "0", "%"}, {3, 127, "100", "%"},
-        {4, 20, "1.00", ""}, {4, 80, "4.00", ""},
+        {4, 20, "1.00", ""}, {4, 80, "4.00", ""}, {5, 0, "0", "%"}, {5, 20, "+40", "%"}, {5, -45, "-90", "%"},
+        {7, 45, "+90", "%"}, {7, -1, "-2", "%"}, {7, 1, "+2", "%"},
     };
     uint32_t i;
     for (i = 0; i < NELEM(T); i++) {
@@ -381,7 +603,7 @@ static void test_text(void)
               ENG_XEN.edit[T[i].k].label, T[i].v, v, u, T[i].val, T[i].unit);
         CHECK(strlen(v) <= 5, "text: %s is longer than a card's 5", v);
     }
-    printf("xen_test: text ok (2.000, HARM, 12 EDO, 16 %%)\n");
+    printf("xen_test: text ok (2.000, HARM, 12 EDO, 16 %%, ALT / SKEW +40 %%)\n");
 }
 
 /* -------------------------------------------------------------- WAV --- */
@@ -402,17 +624,26 @@ static void wav(const char *path, const int32_t *s, uint32_t frames)
     fclose(f);
 }
 
+/* the factory presets, then three with ALT and SKEW on (not in tests/golden.txt: the factory sounds are plain) */
 static void render_presets(const char *dir)
 {
+    static const struct { uint32_t preset; int16_t alt, skew; const char *name; } V[] = {
+        {0, 20, 0, "HARMONIC 12 ALT +40"}, {0, 0, 20, "HARMONIC 12 SKEW +40"}, {4, -15, -10, "19 BELL ALT -30 SKEW -20"},
+    };
     uint32_t pi;
     mkdir(dir, 0755);
-    for (pi = 0; pi < ENG_XEN.npresets; pi++) {
+    for (pi = 0; pi < ENG_XEN.npresets + NELEM(V); pi++) {
         track_t *t = &trk[0];
-        uint32_t pos = 0, s, edo, stride, M3, P5, m3, c, i;
+        uint32_t pos = 0, s, edo, stride, M3, P5, m3, c, i, var = pi >= ENG_XEN.npresets;
+        const char *title = var ? V[pi - ENG_XEN.npresets].name : ENG_XEN.presets[pi].name;
         char path[256], name[32];
         int32_t peak = 0;
         host_tracks_init();
-        host_preset(t, ENGI_XEN, pi);
+        host_preset(t, ENGI_XEN, var ? V[pi - ENG_XEN.npresets].preset : pi);
+        if (var) {
+            t->p[P_E5] = V[pi - ENG_XEN.npresets].alt;
+            t->p[P_E7] = V[pi - ENG_XEN.npresets].skew;
+        }
         edo = (uint32_t)t->p[P_E0];
         stride = (edo + 15u) / 16u;
         for (s = 0; s <= edo && pos < FS * 4u; s += stride) {
@@ -441,15 +672,14 @@ static void render_presets(const char *dir)
         pos += render(FS, buf + 2 * pos);
         for (i = 0; i < 2 * pos; i++)
             peak = abs(buf[i]) > peak ? abs(buf[i]) : peak;
-        CHECK(peak > 1000 && peak < 32000, "render %s: peak %d", ENG_XEN.presets[pi].name, peak);
-        snprintf(name, sizeof name, "%s", ENG_XEN.presets[pi].name);
+        CHECK(peak > 1000 && peak < 32000, "render %s: peak %d", title, peak);
+        snprintf(name, sizeof name, "%s", title);
         for (i = 0; name[i]; i++)
-            if (name[i] == ' ' || name[i] == '.')
-                name[i] = '_';
+            if (name[i] == ' ' || name[i] == '.' || name[i] == '+')
+                name[i] = name[i] == '+' ? 'p' : '_';
         snprintf(path, sizeof path, "%s/xen_%u_%s.wav", dir, pi + 1u, name);
         wav(path, buf, pos);
-        printf("xen_test: render %-14s chords 0-%u-%u / 0-%u-%u, peak %5d -> %s\n", ENG_XEN.presets[pi].name, M3, P5,
-               m3, P5, peak, path);
+        printf("xen_test: render %-14s chords 0-%u-%u / 0-%u-%u, peak %5d -> %s\n", title, M3, P5, m3, P5, peak, path);
     }
 }
 
@@ -460,6 +690,8 @@ int main(int argc, char **argv)
     test_pitch();
     test_levels();
     test_decay();
+    test_alt();
+    test_skew();
     test_keys();
     test_dice();
     test_dice_lock();

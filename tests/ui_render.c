@@ -806,7 +806,8 @@ enum { S_HOME, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESET
        S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC,
        S_XEN_HOME, S_XEN_72, S_XEN_R110, S_XEN_R400, S_XEN_PAGE2, S_XEN_KEYS, S_XEN_SPEC, S_XEN_SGRAM, S_XEN_SPEC_SILENT,
        S_DRUM_SPEC, S_XEN_SPEC_3, S_XEN_SPEC_4, S_XEN_SPEC_R110, S_XEN_SPEC_R400, S_XEN_SGRAM_3, S_XEN_LOCKED,
-       S_XEN_OVT, S_XEN_OVT_BELL, S_XEN_OVT_R110, S_XEN_OVT_R400, S_XEN_OVT_LIVE, S_XEN_OVT_GLASS, S_COUNT };
+       S_XEN_OVT, S_XEN_OVT_BELL, S_XEN_OVT_R110, S_XEN_OVT_R400, S_XEN_OVT_LIVE, S_XEN_OVT_GLASS,
+       S_XEN_ASYM, S_XEN_PAGE3, S_XEN_OVT_ALT, S_XEN_OVT_ALT_L, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "auto_steps", "auto_add_chance", "automation", "drum",
     "drum_hand", "drum_cym", "mixer", "mixer_from_home", "mixer_pan", "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
@@ -842,7 +843,7 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "mes
     "xen_spectrum_silent", "drum_spectrum", "xen_spectrum_3", "xen_spectrum_4", "xen_spectrum_r110",
     "xen_spectrum_r400", "xen_spectrogram_3", "xen_locked",
     "xen_overtones", "xen_overtones_19_bell", "xen_overtones_r110", "xen_overtones_r400", "xen_overtones_live",
-    "xen_overtones_glass_7"};
+    "xen_overtones_glass_7", "xen_page2_alt_skew", "xen_page3", "xen_overtones_alt", "xen_overtones_alt_left"};
 
 /* the STEP page's piano roll (ui_graph.c graph_roll) on track 1, stopped unless said: an empty pattern; ACID in
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
@@ -1154,6 +1155,8 @@ static void xo_scene(int s)
     apply_preset_to(TSEL, s == S_XEN_OVT_BELL || s == S_XEN_OVT_LIVE ? 4 : s == S_XEN_OVT_GLASS ? 6 : 0);
     if (s == S_XEN_OVT_R110 || s == S_XEN_OVT_R400)
         TSEL->p[P_E2] = s == S_XEN_OVT_R110 ? XEN_RATIO_MIN : XEN_RATIO_MAX;
+    if (s == S_XEN_OVT_ALT || s == S_XEN_OVT_ALT_L)                  /* ALT +60 % / -60 %: the gaps short-long, long-short */
+        TSEL->p[P_E5] = s == S_XEN_OVT_ALT ? 30 : -30;
     go_home();
     xen_view = XV_OVT;
     xo.key = 0;                                      /* (built again for this scene) */
@@ -1198,7 +1201,20 @@ static void setup(int s)
 #endif
 #if FELUCCA_XENOSYNTH
     case S_XEN_OVT: case S_XEN_OVT_BELL: case S_XEN_OVT_R110: case S_XEN_OVT_R400: case S_XEN_OVT_LIVE: case S_XEN_OVT_GLASS:
+    case S_XEN_OVT_ALT: case S_XEN_OVT_ALT_L:
         xo_scene(s); break;
+    case S_XEN_ASYM:                                 /* page 2 with ALT +40 % and SKEW -30 %: the curve has ALT's partials */
+        xen_scene(12, 0, 0);
+        TSEL->p[P_E5] = 20;
+        TSEL->p[P_E7] = -15;
+        xen_home_pg = 1;
+        (void)xen_graph_sig();
+        xen_diss_work(0);
+        break;
+    case S_XEN_PAGE3:                                /* page 3: DICE */
+        xen_scene(19, 0, 56);
+        xen_home_pg = 2;
+        break;
 #endif
     case S_XEN_KEYS:
         xen_scene(12, 0, 0);

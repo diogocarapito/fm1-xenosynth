@@ -110,7 +110,7 @@ static uint32_t xv_sig(void)
         const int16_t *p = TSEL->p;
         h = (h ^ xn_sig(p)) * 16777619u;
         if (v == XV_SPEC)
-            h = (h ^ ((uint32_t)(p[P_E2] & 0xFF) | (uint32_t)p[P_E6] << 8)) * 16777619u;
+            h = (h ^ ((uint32_t)(p[P_E2] & 0xFF) | (uint32_t)p[P_E6] << 8 | (uint32_t)(p[P_E5] & 0xFF) << 16)) * 16777619u;
     }
     return h ^ (strip_kind() != SK_NONE ? 0x5A17u : 0u);
 }

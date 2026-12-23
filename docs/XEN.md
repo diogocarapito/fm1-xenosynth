@@ -37,16 +37,119 @@ partial 2 falls to a third in about 85 ms. The fundamental never decays.
 The DECAY card shows the generic value bar: empty is sustain (every partial
 lasts), full is pluck (the spec's sustain-to-pluck bar is that gauge).
 
-## HOME page 2 (SELECT)
+## HOME pages 2 and 3 (SELECT)
 
 **SELECT** steps HOME's pages (`XEN_HOME_PAGES` in `eng_xen.c`, a row of four
-parameter ids a page; the footer says `HOME 1/2`). Page 2 holds the rest of the
-sound until Milestone 5 designs it: **TILT**, **LOCK**, **DICE** and an empty
-card. HOME itself always opens page 1. Past page 2 SELECT goes on as Felucca's
-SELECT PAGE round does: **MIXER**, **CLOCK**, then HOME page 1 again (left: the
-other way, MIXER back to page 2). That is now the way to MIXER and CLOCK on a
-XEN track, since HOME pressed on HOME steps the graph's views (below); on
-track 4 (DRUM) SELECT is Felucca's HOME, MIXER, CLOCK round.
+cards a page; the footer says `HOME 1/3`). HOME itself always opens page 1. Past
+page 3 SELECT goes on as Felucca's SELECT PAGE round does: **MIXER**, **CLOCK**,
+then HOME page 1 again (left: the other way, MIXER back to page 3). That is now
+the way to MIXER and CLOCK on a XEN track, since HOME pressed on HOME steps the
+graph's views (below); on track 4 (DRUM) SELECT is Felucca's HOME, MIXER, CLOCK
+round.
+
+| Page | Knob 1 | Knob 2 | Knob 3 | Knob 4 |
+|---|---|---|---|---|
+| 1 | OCT (*R*) | DIV (*N*) | OVTN (*S*) | DECAY (*k*) |
+| 2 | TILT (*p*) | LOCK | **ALT** | **SKEW** |
+| 3 | **DICE** | – | – | – |
+
+![HOME page 2: TILT, LOCK, ALT +40 %, SKEW](xenosynth/screens/home_overtones_alt.png)
+![HOME page 3: DICE](xenosynth/screens/home_page3_dice.png)
+![SCOPE: ORGAN 31 at TILT 4.00, SKEW +60 %](xenosynth/screens/home_scope_skew.png)
+
+### ALT (`P_E5`, knob 3 of page 2): alternating gaps
+
+The gaps between successive partials alternate short-long-short-long. Every
+second partial moves by *a* = value / 50 of a step of the series, so partial *n*
+sits at index
+
+    m_n = n − a  (n even),   m_n = n  (n odd),   f_n = f · m_n^log2(S)
+
+- **Range** −45..45, shown as a signed percentage, 2 % a step: `+40 %` means the
+  short gaps are 40 % shorter than a plain step and the long ones 40 % longer.
+  At ±90 % (the ends) the short gap is a tenth of a step: no two partials ever
+  meet or change order.
+- **Direction**: right of 0 the first gap (partial 1 to 2) is the short one
+  (short-long); left of 0 it is the long one (long-short). 0 is today's series,
+  bit for bit.
+- The fundamental stays put, and every pair of gaps is two plain steps, so
+  OVTN's stretch is kept: the odd partials stay where they were; partial 2,
+  an even one, is no longer at *S*.
+- The levels (TILT, DECAY) still go by the partial's number *n*, so ALT moves
+  pitches only.
+- `eng_xen.c` `xen_index_log2` is the one place this asymmetry is made; another
+  kind (a mode the knob might get later) would be another case there, and the
+  voices, the graphs and the tests all go through it. log2 of the moved index
+  comes from a 257-entry table (`XEN_LOG2M_Q16`, interpolated): pitches stay
+  within 0.5 cent (`xen_test`: 141 partials, ALT −90..+90 %, worst 0.28 cent).
+- **The graphs follow it**: OVERTONES and the SPECTRUM's partial marks take the
+  moved partials from `xen_track_partials`; the DISSONANCE curve gets each
+  partial's move as `xen_diss_in.shift_cq4` (`xen_track_shift`).
+
+### SKEW (`P_E7`, knob 4 of page 2): asymmetric sine cycles
+
+Each partial's cycle becomes two half-sines of different lengths: the short half
+takes *d* = (1 − value / 50) / 2 of the cycle and is the taller one, the long
+half takes the rest at *d* / (1 − *d*) of its height, so a cycle has no DC.
+
+- **Range** −45..45, `+40 %` as for ALT: the short half 40 % shorter than half
+  a cycle (*d* 0.30). At ±90 % it is 5 % of the cycle, a pulse-like wave.
+- **Direction**: right of 0 the up half is the short, tall one; left of 0 the
+  down half. 0 is the plain sine, bit for bit (the voices take the plain path;
+  `tests/golden.txt` unchanged).
+- **Loudness**: the taller half peaks at the partial's own level, so a voice is
+  never louder than its plain sines and never clips; a skewed partial is
+  quieter (RMS −1.8 dB at ±20 %, −3.7 dB at ±40 %, −6 dB at ±60 %, −13 dB at
+  ±90 %), and its fundamental component lower still, as its energy moves into
+  harmonics. The spectral normalisation (the 16 levels sum to 1) is unchanged.
+- **Aliasing**: a skewed sine's harmonics fall as 1/h² (its slope breaks where
+  the halves meet), and there are more of them the shorter the short half. The
+  short half always lasts at least 6 samples (a half-sine of at most FS / 12,
+  3.7 kHz): a partial at *f* keeps at most 50 (1 − 12 *f* / FS) of the knob's
+  value, so C4's fundamental keeps up to 45 (90 %), 1 kHz 36, 2 kHz 23, and
+  from 3.7 kHz up a partial is a plain sine. The harmonics that fold back over
+  22 kHz stay about 30 dB or more under their partial (−40 dB at moderate
+  settings). Worked out per partial when a note starts or a value changes
+  (`xen_skew_at`), from the partial's own pitch; a partial bent so far up that
+  its short half is under 2 samples plays the plain sine.
+- **How** (`xen_skew_block`, integers only): half *h*'s own phase is
+  (ph >> 16) · k_h + b_h, a 16-bit phase times the half's reciprocal
+  (`XEN_SKEW_KS / KL`, made by `tools/gen_xen_tables.py`), the way FORMANT
+  shapes its glottal pulse; 32-bit products only. Inside a half that phase
+  steps by a precomputed increment, so a sample costs the plain sine's plus a
+  test of its top bit; where it leaves its half, the phase and the half's level
+  start again from the partial's phase, so rounding never adds up. Within
+  −60 dB of the ideal shape (−72 dB at ±40 %, −60 dB at ±90 %), the duty within 0.002 of the
+  cycle, no DC (`xen_test`).
+- **Cost** (host, `cc -O2`, instructions per voice-sample, 8 notes held, the
+  idle mix taken off): ORGAN 31 330 → 446 with all 16 partials skewed (notes
+  36..59; 411 for 60..83, where the alias rule leaves the top partials plain);
+  HARMONIC 12 130 → 162. SKEW at 0: unchanged (330 / 130). ALT costs nothing
+  per sample (it is worked out with the pitches).
+- **The graphs do not show it**: DISSONANCE and OVERTONES model the 16
+  partials as sines (their pitches and starting levels), so SKEW's harmonics
+  and the lower fundamentals of skewed partials are not in them. SPECTRUM and
+  SPECTROGRAM analyse the audio, so they show SKEW's harmonics as they sound.
+
+### DICE (page 3)
+
+DICE is an action, not a stored value: its card shows `-`, one detent right
+(**ROLL**) makes a new random sound, one left (**NUDGE**) changes the current
+one a little (`xen_dice_req`; the track's next audio block rolls and puts it
+back to 0). A turn records no automation and takes no MIDI LEARN; the sound it
+made is in the other values, so **SAVE** keeps it. ROLL also sets ALT in about
+one roll of four (±8..40 %) and SKEW in one of five, gently (±6..24 %);
+otherwise both 0. NUDGE moves ALT and SKEW a step where they are on.
+
+### Storage (2026-12-23)
+
+ALT and SKEW took the two stored slots DICE and the unused fifth one had:
+`P_E5` (was PARTS, then unused and always 0) is ALT, `P_E7` (DICE, which springs
+back to 0 within a block, so it is 0 in every saved sound) is SKEW. A user
+preset or project saved before loads with ALT and SKEW at 0, the sound it had.
+A MIDI LEARN entry or a matrix slot aimed at XEN's E8 (DICE) now reaches SKEW.
+Sounds saved before Milestone 1's layout (PARTS in `P_E5`) were never supported
+(clear the emulator's saved data, as below).
 
 ## HOME views (HOME pressed on HOME)
 
@@ -236,7 +339,8 @@ numbers: `xen_diss.c`):
 | PRESETS | the track's engine only: tracks 1–3 the eight XEN presets, then the user presets saved from XEN; track 4 the DRUM kits. The PRESETS page's ENG knob does nothing |
 | ALGORITHM | the track |
 | OCT− / OCT+ | the keys move by one period (*N* steps) |
-| SCL, EDIT | Felucca's: SCL's pages (ROOT moves the keys by steps; XEN's keys skip the 12-note quantizer) and EDIT's (EDIT 1 / 2 = XEN's E0..E7, VOICE); held, their quick layers (EDIT + a key: the track's engine) |
+| SCL, EDIT | Felucca's: SCL's pages (ROOT moves the keys by steps; XEN's keys skip the 12-note quantizer) and EDIT's (EDIT 1 / 2 = XEN's E0..E7: DIV OCT OVTN DECAY, TILT ALT LOCK SKEW; VOICE); held, their quick layers (EDIT + a key: the track's engine) |
+| MIDI CC | Felucca's map (#103); on XEN CC74 is DECAY and CC71 SKEW (64 = 0) |
 | Power-on | T1 HARMONIC 12, T2 19 BELL, T3 GLASS 7, T4 DRUM KIT (`engines.c` `TRK_DEF`) |
 
 With `FELUCCA_XENOSYNTH=0` (core.h) all of this is Felucca's again (HOME on
@@ -297,16 +401,17 @@ the 8 rows of caps sit in the middle, on the rows of the hint word beside them.
 The tables cost 5.5 KB of flash instead of 42.8 KB. With `FELUCCA_XENOSYNTH=0`
 Felucca keeps Inter Tight, pixel for pixel.
 
-## EDIT pages (`FELUCCA_XENOSYNTH=0` only)
+## EDIT pages
 
 - **TUNE**: DIV (EDO), OCT, OVTN, DECAY (stored order `P_E0..P_E3`)
-- **SPEC**: TILT, –, LOCK, DICE
+- **SPEC**: TILT, ALT, LOCK, SKEW (DICE is on HOME page 3 only: with
+  `FELUCCA_XENOSYNTH=0` there is no DICE)
 
 **TILT** (`P_E4`, page 2 in the spec): the spectral tilt *p* = 0.05 × value,
 0.00–4.00, default 1.00 (shown `1.00`): partial *n* starts at n^−p. 1.00 is the
 1/n balance of a sawtooth, 0.00 starts all partials equal.
 
-`P_E5` is unused (it was PARTS: there are always 16 partials).
+`P_E5` is ALT, `P_E7` SKEW (above).
 
 **LOCK ON** makes OVTN follow OCT, so the timbre is stretched exactly like the
 tuning (Sethares' matched timbre: stretched chords stay consonant). While it is
@@ -317,20 +422,19 @@ says **LOCK OFF**. With LFO held (MOMENTARY) LOCK comes back with S when LFO is
 let go; a MIDI CC learned to OVTN turns LOCK off too. KNOB 1 keeps LOCK: S
 follows R.
 
-**DICE**: one detent right (**ROLL**) is a new random sound; one detent left
-(**NUDGE**) changes the current one a little. It springs back to "-". The sound
-it made lives in the other values, so **SAVE** keeps it as a user preset. ROLL
-picks 5–31 EDO, R 2.000 (3 in 10) or 1.83–2.22, S 1.95–2.29 (or, 1 in 4,
-2.31–3.45), decay 0–46 %, tilt 0.35–2.20, and in 4 rolls of 10 S = R (a
-matched timbre, stored in S so KNOB 3 still works); NUDGE moves R by 5 cents,
-S by up to 10 cents (S = R stays matched), decay and tilt a little, EDO by one
-now and then. DICE never changes LOCK.
+**DICE** (HOME page 3): ROLL picks 5–31 EDO, R 2.000 (3 in 10) or 1.83–2.22,
+S 1.95–2.29 (or, 1 in 4, 2.31–3.45), decay 0–46 %, tilt 0.35–2.20, ALT and SKEW
+now and then (above), and in 4 rolls of 10 S = R (a matched timbre, stored in S
+so KNOB 3 still works); NUDGE moves R by 5 cents, S by up to 10 cents (S = R
+stays matched), decay and tilt a little, ALT and SKEW a step where they are on,
+EDO by one now and then. DICE never changes LOCK.
 
 ## Formulas
 
     note k:       f   = C4 · R^((k − 60) / N)
-    partial n:    f_n = f · n^log2(S)
+    partial n:    f_n = f · m_n^log2(S),  m_n = n − ALT / 50 for an even n, else n
     level:        a_n(t) = n^−p · e^−k(n−1)t,  the 16 starting levels normalised to sum to 1
+    cycle:        two half-sines, the short one (1 − SKEW / 50) / 2 of it (SKEW 0: a sine)
 
 The keys play steps from C4 + ROOT; OCT UP / DOWN move by one period (N steps).
 MIDI notes in are steps too (note 60 = C4, each note one step).
@@ -345,13 +449,17 @@ normalised over all 16, so a high note is not louder than a low one.
 
     int32_t xen_ratio_c16(int32_t v);    /* stored ratio -> cents, 1/16 cent (2.000: 19200) */
     int32_t xen_ratio_milli(int32_t v);  /* stored ratio -> ratio × 1000 (2.000: 2000) */
-    void xen_partials(int32_t s_v, int32_t tilt_v, uint16_t *lvl, int32_t *c16);
+    void xen_partials(int32_t s_v, int32_t tilt_v, int32_t alt_v, uint16_t *lvl, int32_t *c16);
     int32_t xen_track_partials(const int16_t *p, uint16_t *lvl, int32_t *c16);
+    int32_t xen_track_stretch(const int16_t *p);          /* cents(S), LOCK honoured */
+    void xen_track_shift(const int16_t *p, int32_t *sh);  /* ALT's move of each partial, 1/16 cent */
 
 `xen_partials` fills the 16 starting levels (Q15, summing to 32767) and pitch
-offsets above partial 1 (1/16 cent) exactly as a voice starts with them;
-`xen_track_partials` does it for a track's values (LOCK honoured) and returns
-cents(R). All are `static` (Felucca compiles everything as one unit).
+offsets above partial 1 (1/16 cent, ALT included) exactly as a voice starts
+with them; `xen_track_partials` does it for a track's values (LOCK and ALT
+honoured) and returns cents(R). SKEW is in none of them (it shapes each
+partial's cycle, not its pitch). All are `static` (Felucca compiles everything
+as one unit).
 
 ## Factory presets
 
@@ -366,8 +474,8 @@ cents(R). All are `static` (Felucca compiles everything as one unit).
 | 7 | GLASS 7 | 1.949 | 7 | 1.949 | 8 % | 0.35 | pad |
 | 8 | ORGAN 31 | 2.000 | 31 | 2.000 | 0 % | 1.40 | keys |
 
-All with LOCK off (S stored explicitly). Envelopes and FX sends are those of
-XEN's first presets.
+All with LOCK off (S stored explicitly), ALT and SKEW 0. Envelopes and FX sends
+are those of XEN's first presets.
 
 ## Building
 
@@ -384,14 +492,17 @@ sounds saved before.
 ## Web editor
 
 The web editor (`web/editor.html`) knows XEN as engine 14, listed after DRUM. It shows R and S as ratios
-(2.000, S 2.000 as HARM), DIV in EDO, DECAY in %, TILT as p (1.00) and DICE as NUDGE / - / ROLL, as the
-device does. Over the protocol these parameters arrive as plain numbers with no unit, so the editor
+(2.000, S 2.000 as HARM), DIV in EDO, DECAY in %, TILT as p (1.00) and ALT and SKEW as signed percentages
+(+40 %), as the device does (DICE is no parameter: the editor has none). Over the protocol these parameters arrive as plain numbers with no unit, so the editor
 recognises them by label and range (`xenKind`). Its mock device (`?mock=1`) powers on like the
 Xenosynth: XEN HARMONIC 12, 19 BELL and GLASS 7 on tracks 1 to 3, and DRUM on track 4. `web/test_web.mjs`
 checks every XEN value it shows against the firmware's `param_format` (`tests/descdump.c` XENFMT).
 
 ## Still to do
 
-- Milestone 5: page 2 designed (tilt, DICE, LOCK, decay shapes).
+- Milestone 5: decay shapes; more kinds of asymmetry for ALT (`xen_index_log2`).
+- By ear and on the hardware: SKEW's alias rule (6 samples) and its loudness
+  rule (the taller half at the partial's level), ALT's useful range; SKEW's
+  cost on the FM-1 (host: up to +35 % a voice with every partial skewed).
 - On the hardware: `XEN_VCOST` (280) is scaled from host instruction counts
   against the other engines. Measure 8 voices × 16 partials on the FM-1.

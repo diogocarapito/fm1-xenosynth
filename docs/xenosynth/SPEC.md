@@ -191,8 +191,11 @@ The voice cap is set by measurement on the FM-1, not by guess:
 | `P_E2` overtone ratio | −61 to 93 | *S*, same mapping as `P_E1` |
 | `P_E3` overtone decay | 0 to 127 | *k* = 12 / 127 × value per second per partial index (0 to 12) |
 | `P_E4` spectral tilt (page 2) | 0 to 80 | *p* = 0.05 × value (0.00 to 4.00), default 20 (1/n) |
-| `P_E5` | unused | was PARTS, now fixed at 16 |
-| `P_E6`, `P_E7` | kept for page 2 | LOCK, DICE |
+| `P_E5` ALT (page 2) | −45 to 45 | every second partial moved by value / 50 of a step: *m*ₙ = *n* − value / 50 for an even *n*; shown 2 × value % |
+| `P_E6` LOCK (page 2) | 0, 1 | *S* follows *R* |
+| `P_E7` SKEW (page 2) | −45 to 45 | each cycle two half-sines, the short one (1 − value / 50) / 2 of it; shown 2 × value % |
+
+DICE (page 3) stores nothing: it is an action on the values above (2026-12-23).
 
 All stored values stay inside Felucca’s −64 to 127 range for user presets. cents(*R*) and cents(*S*) come from a 155-entry table made by `tools/gen_xen_tables.py`, so the device never computes a logarithm.
 
@@ -250,7 +253,7 @@ All Xenosynth behaviour sits behind one build flag, `FELUCCA_XENOSYNTH` (default
 
 ### Pages after page 1
 
-SELECT counts pages from a table in `eng_xen.c`, so a new page is one more row of four parameter ids. Until page 2 exists, SELECT shows page 1 and does nothing on further detents.
+SELECT counts pages from a table in `eng_xen.c`, so a new page is one more row of four cards. Page 2: TILT, LOCK, ALT, SKEW; page 3: DICE (2026-12-23).
 
 ### What stays as in Felucca
 
@@ -283,7 +286,7 @@ Envelopes and FX sends carry over from the current XEN presets. Each preset also
 
 ### Generative sounds
 
-The random sound function (DICE: one detent for a new random sound, the other way for a small change) moves to page 2 with its current ranges. Its results are saved like any sound, which is how a library of found sounds grows.
+The random sound function (DICE: one detent for a new random sound, the other way for a small change) lives on HOME page 3 (Dec 23, 2026; it was on page 2), now and then with ALT and SKEW too. Its results are saved like any sound, which is how a library of found sounds grows.
 
 ## Testing and validation
 
@@ -309,7 +312,7 @@ Each milestone ends in something you can play in the virtual FM-1; only the four
 2. **Dissonance core.** The fixed-point curve function and `xen_diss_test` against the double-precision reference. Done when all 20 settings pass.
 3. **Screen and controls.** The HOME graph, SELECT through each menu’s sets, PRESETS by track engine, tracks 1–3 on XEN and track 4 on DRUM, UI and render tests. Done when the graph follows the knobs in the virtual FM-1.
 4. **On the FM-1.** Firmware build, CPU measurement, voice cap, listening. Done when 4 or more voices play without dropouts and the graph redraws in time.
-5. **Page 2 (next).** Spectral tilt, DICE, LOCK and a choice of decay shapes.
+5. **Page 2 (next).** Spectral tilt, DICE, LOCK and a choice of decay shapes. Done so far (Dec 23, 2026): page 2 = TILT, LOCK, ALT, SKEW; page 3 = DICE.
 
 ## Decisions
 
@@ -327,6 +330,11 @@ Each milestone ends in something you can play in the virtual FM-1; only the four
 ### Settled after review
 
 - **SCL button.** Confirmed (Dec 22, 2026): “Sel” in the original brief meant SCL; SCL and EDIT were disabled. Reversed (Dec 23, 2026): SCL and EDIT work as in Felucca again.
+- **Page 2 and page 3 (Dec 23, 2026).** DICE moves to a new HOME page 3. Page 2 becomes TILT, LOCK, **ALT** (knob 3) and **SKEW** (knob 4), both bipolar with 0 the sound as before:
+  - **ALT**: the gaps between successive partials alternate short-long-short-long; turning further widens the difference; one side of 0 short-long (right), the other long-short. The fundamental stays, and each pair of gaps is two plain steps, so *S*'s stretch is kept. Other kinds of asymmetry may come to this knob later.
+  - **SKEW**: each sine cycle becomes two half-sines of different lengths, the shorter one higher (a longer up and shorter down, or the reverse): the same short-long idea inside one cycle. Right of 0 the up half is the short one. The taller half keeps the partial's level and the cycle has no DC, so the sound gets quieter rather than clipping; high partials are skewed less, so that the harmonics it adds do not alias.
+  - **Storage**: ALT and SKEW take `P_E5` (unused) and `P_E7` (DICE's, always 0 at rest); DICE becomes an action with no stored value, so sounds saved before load with ALT and SKEW at 0.
+  - The dissonance curve and OVERTONES include ALT (the moved partials); they model the 16 partials as sines, so SKEW's harmonics show only on SPECTRUM and SPECTROGRAM.
 
 ## Sources
 

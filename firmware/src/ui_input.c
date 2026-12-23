@@ -1899,6 +1899,10 @@ static void ui_input(void)
             xen_knob_lock(home_trk(k), vp, 0);          /* (XEN's S with LOCK on: LOCK off, S from R's, "LOCK OFF") */
 #endif
             *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+#if FELUCCA_XENOSYNTH
+            if (xen_card_action(vp))                    /* (XEN's DICE: an action, no parameter to record or learn) */
+                continue;
+#endif
             motion_capture(home_trk(k), (uint32_t)(vp - home_trk(k)->p), *vp);   /* (LEVELS: that track's, as MIXER) */
             ml_knob(home_trk(k), (uint32_t)(vp - home_trk(k)->p));
         } else {
