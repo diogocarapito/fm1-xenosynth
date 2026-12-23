@@ -152,6 +152,25 @@ int main(int argc, char **argv)
     assert(text_w(&AF_M, "0000") == text_w(&AF_M, "1111") && text_w(&AF_S, "1.25") == text_w(&AF_S, "8.75"));
     assert(glyph(&AF_S, (uint8_t)ELLIPSIS) != glyph(&AF_S, '?') && glyph(&AF_M, (uint8_t)ELLIPSIS) != glyph(&AF_M, '?'));
     assert(text_w(&AF_L, "abc") == text_w(&AF_L, "ABC"));
+#if UI_TERMINUS_ON
+    {   /* FM-1 Xenosynth: Terminus 6x12, 8x16 bold, 16x32 bold in Inter Tight's line boxes: one phase, whole-pixel
+         * cells, no kerning, every pixel ink or not */
+        uint32_t i, k;
+        const aafont_t *tf[3] = {&AF_S, &AF_M, &AF_L};
+        assert(text_w(&AF_S, "iW.") == 18 && text_w(&AF_M, "iW.") == 24 && text_w(&AF_L, "1W.") == 48);
+        for (k = 0; k < 3u; k++) {
+            assert(!tf[k]->psh && !tf[k]->nk);
+            for (i = 0; !tf[k]->hc && i < (uint32_t)(tf[k]->last - tf[k]->first + 1u + tf[k]->nex); i++) {
+                const aag_t *g = &tf[k]->g[i];
+                uint32_t j;
+                for (j = 0; j < ((uint32_t)g->bw * g->bh + 1u) / 2u; j++) {
+                    uint8_t v = tf[k]->data[g->off + j];
+                    assert(((v >> 4) == 0 || (v >> 4) == 15) && ((v & 15u) == 0 || (v & 15u) == 15));
+                }
+            }
+        }
+    }
+#endif
     {
         char b[32];
         assert(!text_fit(b, sizeof b, "KICK", &AF_S, 60) && !strcmp(b, "KICK"));

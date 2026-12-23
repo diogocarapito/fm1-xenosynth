@@ -951,18 +951,20 @@ static void lcell(int32_t x, int32_t y, int32_t h, const char *note, uint32_t ic
     if (note)
         cv_text_on(x + 5, y + 3, &AF_S, note, idle ? T_MID : ink, fill);
     if (h > 30) {                                   /* the icon's cell over the name, 6 px between, centred */
-        int32_t t = y + HALF_UP(h - (16 + 6 + AF_S_CAP_H));
+        /* (7 with an even capitals' band, Terminus's: the icons' ink starts 0 or 2 rows into the cell, so the pair
+         * stays an odd 31 rows high and either kind sits within half a pixel of the middle) */
+        const int32_t gap = 6 + !(AF_S_CAP_H & 1), t = y + HALF_UP(h - (16 + gap + AF_S_CAP_H));
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V | AL_N(2), "layer cell icon + name centred up/down");
         GFX_HOOK_ALIGN(x, 0, x + LC_W, 0, AL_H | AL_PASS, "layer cell icon / name centred across");
         cv_icon_in(x, t, LC_W, 0, 16, icon, ink, fill);
         GFX_HOOK_ALIGN(x, 0, x + LC_W, 0, AL_H | AL_PASS, "layer cell icon / name centred across");
-        cv_text_in(x, t + 22 - AF_S_CAP_Y, LC_W, &AF_S, name, ink, fill);
+        cv_text_in(x, t + 16 + gap - AF_S_CAP_Y, LC_W, &AF_S, name, ink, fill);
     } else if (name && h > 24) {                           /* the same, 12 px, 2 px between (the icon at a side) */
-        int32_t t = y + HALF_UP(h - (12 + 2 + AF_S_CAP_H));
+        const int32_t gap = 2 + !(AF_S_CAP_H & 1), t = y + HALF_UP(h - (12 + gap + AF_S_CAP_H));   /* (3: as above) */
         GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V | AL_N(2), "layer cell icon + name centred up/down");
         cv_icon_on(note ? x + LC_W - 17 : x + 5, t, 12, icon, ink, fill);
         GFX_HOOK_ALIGN(x, 0, x + LC_W, 0, AL_H | AL_PASS, "layer cell icon / name centred across");
-        cv_text_in(x, t + 14 - AF_S_CAP_Y, LC_W, &AF_S, name, ink, fill);
+        cv_text_in(x, t + 12 + gap - AF_S_CAP_Y, LC_W, &AF_S, name, ink, fill);
     } else if (name && *name) {                           /* a key's row: the icon and the name on its middle */
         if (!note && icon < ICON_COUNT) {                  /* (the EDIT layer: the engine's icon instead of the key) */
             GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "layer key cell icon / name centred up/down");
