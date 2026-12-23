@@ -32,6 +32,8 @@ empty steps, slots and gauges, and DIM marks the inactive and the unavailable; b
 white would hide the text on them or make the inactive read as active. Only antialiased edges add greys.
 Saved settings name palettes by a tagged id (PAL_TAG + index); older firmware saved the index into
 its 20 palettes, mapped by UI_PALETTE_MIGRATE.
+FM-1 Xenosynth: XENO, the last palette, is built (and counted in UI_NPALETTES) only with FELUCCA_XENOSYNTH, and is
+then the default (UI_DEFAULT_INDEX); UI_XENO_RAMP is its purple, pink, blue and turquoise for the XEN views.
 --report prints the WCAG contrast of every pairing. The tool fails (exit 1) on any miss.
 """
 import argparse
@@ -55,7 +57,12 @@ PALETTES = [
     # 1.0.2: black and white (the derived tokens are set, not blended: bw()); the old MONO is GREY (id 0)
     # 1.8: its primary and secondary GREY's red and blue (were white)
     ("MONO",   (0, 0, 0),       (255, 255, 255), (255, 255, 255), RED,       (72, 140, 255)),
+    # FM-1 Xenosynth (FELUCCA_XENOSYNTH only, its default there): a deep violet black, turquoise values, lavender text,
+    # pink for the one active thing; XENO_RAMP adds purple and blue for the XEN views (src/ui_xen_*.c)
+    ("XENO",   (26, 8, 40),     (45, 226, 230),  (238, 230, 255), RED,       (255, 79, 216)),
 ]
+XENO = "XENO"                      # the Xenosynth's: built (and counted) only with FELUCCA_XENOSYNTH
+XENO_RAMP = [(155, 93, 229), (255, 79, 216), (67, 97, 238), (45, 226, 230)]   # purple pink blue turquoise
 BW = "MONO"
 BW_GREY = (82, 82, 82)             # MONO's one mid grey (RGB565 10/20/10): DIM LINE RAISE LANE
 # the 20 palettes of the earlier firmware (index order) -> the new palette
@@ -161,7 +168,7 @@ def main():
     ap.add_argument("--report", action="store_true")
     a = ap.parse_args()
     fails = []
-    assert PALETTES[0][0] == "GREY" and len(OLD) == 20 and len(PALETTES) <= 63
+    assert PALETTES[0][0] == "GREY" and len(OLD) == 20 and len(PALETTES) <= 63 and PALETTES[-1][0] == XENO
     rows = [derive(p) for p in PALETTES]
     for name, d in rows:
         if name == "GREY":
@@ -193,8 +200,21 @@ def main():
                "static const ui_pal_t UI_PALETTES[] = {"]
         for p in PALETTES:
             v = [to565(c, p[0] == BW) for c in p[1:]]
+            if p[0] == XENO:
+                out.append("#if UI_XENO_ON")
             out.append(f'    {{"{p[0]}", ' + ", ".join(f"0x{x:04x}" for x in v) + "},")
-        out += ["};", f"#define UI_NPALETTES {len(PALETTES)}u", "#define UI_GREY_INDEX 0u",
+            if p[0] == XENO:
+                out.append("#endif")
+        # FM-1 Xenosynth: XENO, the last palette, only with FELUCCA_XENOSYNTH (src/core.h). gfx.c, and so this header,
+        # comes before core.h in src/felucca.c: the flag's default is repeated here (ui_xen.c checks that they agree)
+        out[out.index("/* ui_pal_t {name, color1, color2, color3, primary, secondary} (src/gfx.c) */"):0] = [
+            "#if defined(FELUCCA_XENOSYNTH)", "#define UI_XENO_ON FELUCCA_XENOSYNTH",
+            "#elif defined(FELUCCA_XEN)", "#define UI_XENO_ON FELUCCA_XEN", "#else", "#define UI_XENO_ON 1", "#endif", ""]
+        out += ["};", f"#define UI_NPALETTES ({len(PALETTES) - 1}u + (UI_XENO_ON ? 1u : 0u))", "#define UI_GREY_INDEX 0u",
+                f"#define UI_XENO_INDEX {names.index(XENO)}u          /* FM-1 Xenosynth's XENO (UI_XENO_ON only) */",
+                "#define UI_DEFAULT_INDEX (UI_XENO_ON ? UI_XENO_INDEX : UI_GREY_INDEX)   /* a fresh boot's palette */",
+                "/* XENO's ramp for the XEN views: purple pink blue turquoise */",
+                "static const uint16_t UI_XENO_RAMP[4] = {" + ", ".join(f"0x{to565(c):04x}" for c in XENO_RAMP) + "};",
                 f"#define UI_BW_INDEX {names.index(BW)}u          /* MONO: black and white (src/gfx.c palette_set) */",
                 f"#define UI_BW_GREY 0x{to565(BW_GREY):04x}u          /* MONO's one grey: DIM LINE RAISE LANE */",
                 f"#define UI_PAL_TAG {PAL_TAG}u          /* stored id = UI_PAL_TAG + index; below 20: an old id */"]

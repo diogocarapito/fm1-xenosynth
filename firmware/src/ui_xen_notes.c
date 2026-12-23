@@ -11,6 +11,10 @@
  *                 way of another bar or tick (XN_GAP px) and the left is not; the label clears the plot under it
  * Included by ui_xen_graph.c (after xg_held). Integer only, as the rest of the UI. */
 
+/* the palette in use is the built-in XENO (gfx.c UI_XENO_INDEX; not CUSTOM): the XEN views take their colours from
+ * its ramp, purple pink blue turquoise (UI_XENO_RAMP), where Felucca's palettes have THEME and ACCENT */
+static int xn_xeno(void) { return palette_cur() == UI_XENO_INDEX; }
+
 #define XN_NOTES 4                                       /* held notes labelled (rows 0 .. 3: the panel's y 0 .. 43) */
 #define XN_LP 11                                         /* a row: the figures' 10 rows of ink and a free one */
 #define XN_GAP 2                                         /* px kept clear between a label's box and other bars */

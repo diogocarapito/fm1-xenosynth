@@ -91,7 +91,7 @@ TRACKS on, HOME keeps Felucca's HOME, MIXER, CLOCK round (no view to step).
 - **SPECTROGRAM**: a waterfall, the newest row at the top, a row every 4 UI
   frames (~60 ms; the loudest of its two analyses), 47 rows of 2 px (~3 s).
   16 levels 4 dB apart on a ramp of the palette's colours: SURF → DIM → THEME
-  → ACCENT, so it follows all ten palettes. On a XEN track with keys held, a
+  → ACCENT, so it follows every palette (XENO: its own ramp, below). On a XEN track with keys held, a
   bar at each held note's fundamental with its ratio, as below.
 - **Ratio labels** (all three views, XEN tracks, keys held;
   `firmware/src/ui_xen_notes.c`): each held note's fundamental has an ACCENT
@@ -186,6 +186,37 @@ numbers: `xen_diss.c`):
 With `FELUCCA_XENOSYNTH=0` (core.h) all of this is Felucca's again (HOME on
 HOME opens the MIXER, no SPECTRUM or SPECTROGRAM); the graph still replaces the
 scope on a XEN track.
+
+## The XENO palette (MENU > DISPLAY > COLOR)
+
+The Xenosynth adds an 11th palette to Felucca's ten, **XENO**, and makes it the
+default (a fresh boot, or settings that do not read back; CLEAR ALL leaves the
+settings, as in Felucca). A palette stores five colours, the rest is derived as
+for every palette (`tools/gen_ui_palettes.py`, `gfx.c` `palette_set`):
+
+| Slot | Colour | Used for |
+|---|---|---|
+| color1: BG | `#1a0828` deep violet black | the background; SURF (cards, the graph's panel) is BG 12 % to THEME, a dark indigo |
+| color2: THEME | `#2de2e6` turquoise | values, curves, gauges, selections |
+| color3: TEXT | `#eee6ff` lavender white | text; MID, DIM, LINE are its blends with BG |
+| primary: REC | `#ff4848` Felucca's red | REC and warnings |
+| secondary: ACCENT | `#ff4fd8` pink | the one active thing: hot knob, cursor, playhead, the held notes' bars |
+
+The XEN views add purple `#9b5de5` and blue `#4361ee` (`UI_XENO_RAMP`: purple,
+pink, blue, turquoise) when XENO is the palette in use (not CUSTOM):
+
+- **OVERTONES**: the bars from the fundamental up, purple → pink → blue →
+  turquoise.
+- **SPECTROGRAM**: SURF → blue → (purple, the blend) → pink → turquoise, so the
+  ramp's lightness still rises with the level. Felucca's palettes keep SURF →
+  DIM → THEME → ACCENT.
+
+Its contrast passes the generator's checks (text 15.7:1 on BG, values 11.9:1,
+the pink accent 5.6:1 on SURF) and the renders' lint. In RGB565 on the screen.
+Stored settings name palettes by a tagged index, so a stored Felucca palette
+stays what it was; the editor's COLOR lists XENO 11th (CUSTOM, when one is
+stored, after it). With `FELUCCA_XENOSYNTH=0` it is not built: ten palettes,
+GREY by default.
 
 ## EDIT pages (`FELUCCA_XENOSYNTH=0` only)
 

@@ -12,7 +12,8 @@
  *                 (C4 R ^ ((note - 60) / EDO) n ^ log2(S)), so the stretched partials line up with the peaks: each
  *                 note's marks on its row of the staircase (ui_xen_notes.c), its fundamental's a bar with its ratio
  *   SPECTROGRAM   the history as a waterfall, the newest row at the top, a row every 4 UI frames (~60 ms, 47 rows:
- *                 ~3 s): 16 levels 4 dB apart on a ramp of the palette's colours (SURF, DIM, THEME, ACCENT). On a XEN
+ *                 ~3 s): 16 levels 4 dB apart on a ramp of the palette's colours (SURF, DIM, THEME, ACCENT; XENO: SURF,
+ *                 blue, pink, turquoise, purple between blue and pink). On a XEN
  *                 track with keys held: a bar at each held note's fundamental, with its ratio, as on the SPECTRUM
  * Each view is redrawn only when what it shows moved (a level, a peak, a row, the marks). Integer only. */
 
@@ -191,7 +192,8 @@ static void graph_xv_spectrum(const xv_lay_t *L)
 
 static void graph_xv_spectrogram(const xv_lay_t *L)
 {
-    const uint16_t C[4] = {T_SURF, T_DIM, T_THEME, T_ACCENT};
+    const uint16_t P[4] = {T_SURF, T_DIM, T_THEME, T_ACCENT}, X[4] = {T_SURF, UI_XENO_RAMP[2], UI_XENO_RAMP[1], T_THEME};
+    const uint16_t *C = xn_xeno() ? X : P;               /* (XENO: blue, through purple to pink, then turquoise) */
     uint16_t ramp[XS_LEVELS];
     int32_t r, x, rows = (L->bot - L->top) / 2;
     for (r = 0; r < XS_LEVELS; r++)

@@ -114,6 +114,9 @@ static uint32_t leds_step(uint32_t m, int32_t s)
 }
 
 static void palette_apply(void);               /* (ui.c: the palette in use, CUSTOM or a built-in one) */
+#if defined(FELUCCA_XENOSYNTH) && UI_XENO_ON != FELUCCA_XENOSYNTH
+#error "ui_palettes.h (tools/gen_ui_palettes.py) and core.h disagree on FELUCCA_XENOSYNTH"
+#endif
 static void settings_init(void)
 {
     if (settings.magic == SETTINGS_MAGIC_OLD && settings.palette < 20u) {
@@ -122,7 +125,7 @@ static void settings_init(void)
     }
     if (settings.magic != SETTINGS_MAGIC || settings.palette >= NPALETTES) {
         settings.magic = SETTINGS_MAGIC;
-        settings.palette = UI_GREY_INDEX;      /* GREY (default; named MONO before 1.0.2) */
+        settings.palette = UI_DEFAULT_INDEX;   /* GREY (default; named MONO before 1.0.2); FM-1 Xenosynth: XENO */
         settings.lowcut = 0;
         settings.zoom = 0;                     /* (retired: the LEDS setting, settings_persist.c) */
     }

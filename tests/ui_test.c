@@ -1633,11 +1633,24 @@ static int test_display_preferences(void)
                  settings.palette == 6 && T_BG == UI_PALETTES[6].c1 && ux.light && ui.menu == 1 && !song.octave &&
                  memcmp(before, host_screen, sizeof before) && !memcmp(sounds, trk, sizeof sounds));
     turn(EN_K1, 1);
-    bad += check("COLOR KNOB 1 steps on to HI-CON, NIGHT (#50: true black), MONO (1.0.2: black and white), then wraps to GREY",
+    bad += check("COLOR KNOB 1 steps on to HI-CON, NIGHT (#50: true black), MONO (1.0.2: black and white), (XENO,) then wraps to GREY",
                  settings.palette == 7 && (turn(EN_K1, 1), settings.palette == 8u) && T_BG == 0u &&
                  str_eq(UI_PALETTES[8].name, "NIGHT") && (turn(EN_K1, 1), settings.palette == UI_BW_INDEX) &&
                  str_eq(UI_PALETTES[UI_BW_INDEX].name, "MONO") && T_BG == 0u && T_TEXT == 0xFFFFu &&
+                 (!UI_XENO_ON || (turn(EN_K1, 1), settings.palette == UI_XENO_INDEX && str_eq(UI_PALETTES[UI_XENO_INDEX].name, "XENO"))) &&
                  (turn(EN_K1, 1), settings.palette == UI_GREY_INDEX) && str_eq(UI_PALETTES[UI_GREY_INDEX].name, "GREY"));
+    {   /* a fresh boot (no valid settings): GREY, Felucca's default; FM-1 Xenosynth: XENO, its 11th palette */
+        uint32_t keep = settings.palette, keep_magic = settings.magic;
+        settings.magic = 0;
+        settings_init();
+        k = settings.palette == (FELUCCA_XENOSYNTH ? UI_XENO_INDEX : UI_GREY_INDEX) && NPALETTES == 10u + FELUCCA_XENOSYNTH &&
+            T_BG == UI_PALETTES[settings.palette].c1 && palette_from_stored(palette_to_stored(9u)) == 9u;
+        settings.magic = keep_magic;
+        settings.palette = keep;
+        palette_apply();
+        bad += check(FELUCCA_XENOSYNTH ? "a fresh boot: XENO, the 11th palette (FM-1 Xenosynth); MONO's stored id still MONO"
+                                       : "a fresh boot: GREY of 10 palettes (Felucca)", k);
+    }
     settings.lowcut = 2;
     ui.menu_sel = MI_LOWCUT;
     press(B_OCTUP);
