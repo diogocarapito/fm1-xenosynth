@@ -2,23 +2,30 @@
 /* The Xenosynth HOME SPECTRUM and SPECTROGRAM's analysis (API and use: xen_spec.h; tests/xen_spec_test.c holds it to
  * a double-precision FFT).
  *
- * A real FFT of XS_N = 1024 samples as a 512-point complex one (even samples real, odd imaginary) and the split that
- * makes the 513 bins of the real signal from it. Integers only, as the engines, so the device needs no FPU and the
- * emulator matches it bit for bit:
+ * A real FFT of XS_N = 2048 samples (46 ms, bins 21.5 Hz apart: the bass's partials apart, where 1024 merged them) as
+ * a 1024-point complex one (even samples real, odd imaginary) and the split that makes the 1025 bins of the real
+ * signal from it. Integers only, as the engines, so the device needs no FPU and the emulator matches it bit for bit:
  *   window    the mean taken off (no DC leaking into the lowest columns), then Hann, (1 - cos) / 2 from the
  *             quarter-wave XS_SIN; sample x window >> 7 puts the input in Q23
  *   FFT       radix 2, decimation in time, bit-reversed input; every butterfly halves its outputs, so values never
- *             pass 2^24 (no overflow whatever the input) and the 9 halvings cost nothing audible: the input already
- *             sits 8 bits above its own resolution
+ *             pass 2^24 (no overflow whatever the input) and the 10 halvings cost nothing audible: the input already
+ *             sits 8 bits above its own resolution. The butterflies with W = 1 (a fifth of them) take no product
  *   products  Q15 twiddles times Q23 data in two 32-bit multiplies (xs_mul): no 64-bit multiply anywhere, which the
  *             FM-1's core gets wrong now and then among 16-bit loads (bsp/docs/CPU.md)
  *   levels    the power re^2 + im^2 from the two parts shifted under 2^15 (so the sum fits 32 bits), its log2 from
- *             the leading bit and XS_LOG2 (8 bits more), to dBFS Q4. No square root, no division
- *   columns   each screen column reads the parabola through the three bins around its frequency (where bins are
- *             wider than columns, the low end: a tone between two bins peaks where it is, not on the louder bin) and
- *             takes the loudest whole bin inside it (where they are narrower)
- * The whole analysis is about 2 300 butterflies and 1 500 small loops: well under a millisecond at 360 MHz, so it
- * runs at once, not spread over frames. */
+ *             the leading bit and XS_LOG2 (8 bits more), to dBFS Q4. No square root, no division. The split works
+ *             bins k and N / 2 - k together from the same two FFT points, so each bin's level goes where its point
+ *             was (bin k < N / 2 in z[2 k], bin N / 2 in z[1]): no array of its own (2 KiB less)
+ *   columns   each screen column reads the parabola through the three bins centred on the louder of the two bins
+ *             either side of its frequency (where bins are wider than columns, the low end: a tone between two bins
+ *             peaks where it is, not on the louder bin; every column between two bins reads the same parabola, which
+ *             goes through both, so the curve has no step at a bin's edge) and takes the loudest whole bin inside it
+ *             (where they are narrower)
+ * The whole analysis is 5 120 butterflies (4 097 with products) and about 3 500 small loops: ~340 000 instructions
+ * on the host (tests/xen_spec_test.c counts them), so an estimated 1.1-2.8 ms at 360 MHz. The UI analyses every
+ * other frame, so it spreads one over the two: xs_begin (the window and the first XS_BEGIN_STAGES stages, ~57 %) in
+ * one frame, xs_end (the last stage, the split, the columns, the views, ~43 %) in the next, the one that also
+ * redraws the panel when the levels moved. */
 #include "xen_spec.h"
 #include "xen_spec_tables.h"
 
@@ -27,6 +34,11 @@
 #endif
 
 #define XS_HALF (XS_N / 2u)                 /* the complex FFT's points */
+#define XS_BITS 10u                         /* .. log2: its stages */
+#define XS_BEGIN_STAGES 9u                  /* the stages xs_begin does: the lighter half for xs_end, which redraws */
+#if (1u << XS_BITS) != XS_HALF || XS_TABLES_N != XS_N
+#error "xen_spec_tables.h is made for another FFT length: run tools/gen_xen_spec_tables.py"
+#endif
 #define XS_RELEASE 12                       /* the SPECTRUM falls 0.75 dB an analysis (~25 dB/s at 2 UI frames each) */
 #define XS_HOLD 33                          /* a peak stays ~1 s .. */
 #define XS_PEAK_FALL 16                     /* .. then falls 1 dB an analysis */
@@ -35,14 +47,14 @@
 #define XS_TOP_WAIT 60                      /* .. down after 60 analyses (~2 s) with all 9 dB or more under it */
 
 static struct {
-    int32_t z[2u * XS_HALF];                /* the complex FFT in place: re, im */
-    int16_t db[XS_NB];                      /* the bins, dBFS Q4 */
+    int32_t z[2u * XS_HALF];                /* the complex FFT in place: re, im; then the bins, dBFS Q4 (xs_split) */
     int16_t col[XS_W];                      /* the columns */
     int16_t disp[XS_W], peak[XS_W];         /* the SPECTRUM: smoothed, peaks */
     uint8_t hold[XS_W];                     /* .. analyses a peak still stays */
     uint8_t acc[XS_W];                      /* the SPECTROGRAM's row being gathered: the loudest level since the last */
     uint8_t hist[XS_ROWS][XS_W / 2];        /* .. its rows, two 4-bit levels a byte, a ring: head the newest */
     uint8_t head;
+    uint8_t pend;                           /* xs_begin done, xs_end not yet */
     uint16_t quiet;                         /* empty rows pushed in a row */
     int16_t top;                            /* the views' top, dBFS Q4 */
     uint8_t top_wait;
@@ -66,10 +78,10 @@ static inline int32_t xs_mul(int32_t a, int32_t w)
     return (a >> 15) * w + (((a & 0x7FFF) * w) >> 15);
 }
 
-static uint32_t xs_rev9(uint32_t n)         /* the 9-bit reversal of n */
+static uint32_t xs_rev(uint32_t n)          /* the XS_BITS-bit reversal of n */
 {
     uint32_t r = 0, b;
-    for (b = 0; b < 9u; b++, n >>= 1)
+    for (b = 0; b < XS_BITS; b++, n >>= 1)
         r = (r << 1) | (n & 1u);
     return r;
 }
@@ -107,8 +119,10 @@ static void xs_reset(void)
         xs.col[x] = xs.disp[x] = xs.peak[x] = XS_DB_FLOOR;
         xs.hold[x] = xs.acc[x] = 0;
     }
-    for (x = 0; x < XS_NB; x++)
-        xs.db[x] = XS_DB_FLOOR;
+    for (x = 0; x < XS_HALF; x++)
+        xs.z[2u * x] = XS_DB_FLOOR;
+    xs.z[1] = XS_DB_FLOOR;                  /* (bin N / 2) */
+    xs.pend = 0;
     for (x = 0; x < (uint32_t)XS_ROWS * (XS_W / 2u); x++)
         (&xs.hist[0][0])[x] = 0;
     xs.quiet = XS_ROWS;
@@ -125,9 +139,9 @@ static void xs_load(const int16_t *ring, uint32_t w)
     int32_t dc = 0;
     for (n = 0; n < XS_N; n++)
         dc += ring[n];
-    dc = (dc + (int32_t)XS_N / 2) >> 10;                       /* (the mean: DC leaks into the lowest columns) */
+    dc = (dc + (int32_t)XS_N / 2) >> (XS_BITS + 1u);           /* (the mean: DC leaks into the lowest columns) */
     for (n = 0; n < XS_HALF; n++) {
-        uint32_t r = xs_rev9(n), i = 2u * n;
+        uint32_t r = xs_rev(n), i = 2u * n;
         int32_t h0 = (32768 - xs_cos(i)) >> 1, h1 = (32768 - xs_cos(i + 1u)) >> 1;   /* Hann, Q15 */
         int32_t s0 = ring[(w + i) & (XS_N - 1u)] - dc, s1 = ring[(w + i + 1u) & (XS_N - 1u)] - dc;
         s0 = s0 > 32767 ? 32767 : s0 < -32768 ? -32768 : s0;
@@ -137,13 +151,22 @@ static void xs_load(const int16_t *ring, uint32_t w)
     }
 }
 
-static void xs_fft(void)
+/* the FFT's stages first .. last (1 .. XS_BITS): stage s joins blocks of 2^(s-1) points into blocks of 2^s */
+static void xs_stages(uint32_t first, uint32_t last)
 {
-    uint32_t len, j, i;
+    uint32_t s, j, i;
     int32_t *z = xs.z;
-    for (len = 2u; len <= XS_HALF; len <<= 1) {
-        uint32_t half = len / 2u, step = XS_N / len;     /* W_len ^ j = e ^ (-2 pi i j step / XS_N) */
-        for (j = 0; j < half; j++) {
+    for (s = first; s <= last; s++) {
+        uint32_t len = 1u << s, half = len / 2u, step = XS_N / len;     /* W_len ^ j = e ^ (-2 pi i j step / XS_N) */
+        for (i = 0; i < XS_HALF; i += len) {               /* j = 0, W = 1: no product (xs_mul(b, 32768) is b) */
+            int32_t *a = &z[2u * i], *b = &z[2u * (i + half)];
+            int32_t ar = a[0], ai = a[1], br = b[0], bi = b[1];
+            a[0] = (ar + br) >> 1;
+            a[1] = (ai + bi) >> 1;
+            b[0] = (ar - br) >> 1;
+            b[1] = (ai - bi) >> 1;
+        }
+        for (j = 1; j < half; j++) {
             int32_t wr = xs_cos(j * step), wi = -xs_sin(j * step);
             for (i = j; i < XS_HALF; i += len) {
                 int32_t *a = &z[2u * i], *b = &z[2u * (i + half)];
@@ -158,33 +181,48 @@ static void xs_fft(void)
     }
 }
 
-/* the real signal's bins from the complex FFT: X[k] = E + W^k O, E and O the even and odd samples' spectra */
+/* bin k's level from the complex FFT's points p = k and q = N / 2 - k (a, b and c, d): X[k] = E + W^k O, E and O the
+ * even and odd samples' spectra */
+static int16_t xs_bin(uint32_t k, int32_t a, int32_t b, int32_t c, int32_t d)
+{
+    int32_t er = (a + c) >> 1, ei = (b - d) >> 1, or_ = (b + d) >> 1, oi = (c - a) >> 1;
+    int32_t cs = xs_cos(k), sn = xs_sin(k);
+    int32_t xr = er + xs_mul(or_, cs) + xs_mul(oi, sn), xi = ei + xs_mul(oi, cs) - xs_mul(or_, sn);
+    return xs_db_of(xr, xi);
+}
+
+/* the real signal's bins: k and N / 2 - k read the same two points, so both are worked out at once and their levels
+ * written over those points (bin k < N / 2 in z[2 k], bin N / 2 in z[1]) */
 static void xs_split(void)
 {
     uint32_t k;
-    const int32_t *z = xs.z;
-    for (k = 0; k <= XS_HALF; k++) {
-        uint32_t p = k % XS_HALF, q = (XS_HALF - k) % XS_HALF;
-        int32_t a = z[2u * p], b = z[2u * p + 1u], c = z[2u * q], d = z[2u * q + 1u];
-        int32_t er = (a + c) >> 1, ei = (b - d) >> 1, or_ = (b + d) >> 1, oi = (c - a) >> 1;
-        int32_t cs = xs_cos(k), sn = xs_sin(k);
-        int32_t xr = er + xs_mul(or_, cs) + xs_mul(oi, sn), xi = ei + xs_mul(oi, cs) - xs_mul(or_, sn);
-        xs.db[k] = xs_db_of(xr, xi);
+    int32_t *z = xs.z;
+    for (k = 0; k <= XS_HALF / 2u; k++) {
+        uint32_t q = (XS_HALF - k) & (XS_HALF - 1u);
+        int32_t a = z[2u * k], b = z[2u * k + 1u], c = z[2u * q], d = z[2u * q + 1u];
+        int16_t lo = xs_bin(k, a, b, c, d), hi = xs_bin(XS_HALF - k, c, d, a, b);
+        z[2u * k] = lo;
+        z[k ? 2u * q : 1u] = hi;                           /* (k = N / 4: q = k, the same bin twice) */
     }
 }
 
+#define XS_BIN(k) xs.z[2u * (k)]            /* bin k's level, k < N / 2 (gen_xen_spec_tables.py: every column's are) */
 static void xs_columns(void)
 {
     int x;
     for (x = 0; x < XS_W; x++) {
-        uint32_t b6 = XS_COL_B6[x], k = (b6 + 32u) >> 6;
-        int32_t t = (int32_t)b6 - (int32_t)(k << 6), c = xs.db[k], r = xs.db[k + 1u], l = xs.db[k ? k - 1u : 1u];
-        int32_t hi = (c > r ? c : r) > l ? (c > r ? c : r) : l, lo = (c < r ? c : r) < l ? (c < r ? c : r) : l;
-        int32_t v = c + ((t * (r - l)) >> 7) + ((t * t * (r - 2 * c + l)) >> 13);
+        uint32_t b6 = XS_COL_B6[x], k = b6 >> 6;
+        int32_t t, c, r, l, hi, lo, v;
+        k += XS_BIN(k + 1u) > XS_BIN(k);                   /* (the louder of the bins below and above: t -1 .. 1) */
+        t = (int32_t)b6 - (int32_t)(k << 6);
+        c = XS_BIN(k), r = XS_BIN(k + 1u), l = XS_BIN(k ? k - 1u : 1u);   /* (bin -1 is bin 1's mirror image) */
+        hi = (c > r ? c : r) > l ? (c > r ? c : r) : l;
+        lo = (c < r ? c : r) < l ? (c < r ? c : r) : l;
+        v = c + ((t * (r - l)) >> 7) + ((t * t * (r - 2 * c + l)) >> 13);
         v = v > hi + XS_VERTEX ? hi + XS_VERTEX : v < lo ? lo : v;
         for (k = XS_COL_LO[x]; k <= XS_COL_HI[x]; k++)
-            if (xs.db[k] > v)
-                v = xs.db[k];
+            if (XS_BIN(k) > v)
+                v = XS_BIN(k);
         xs.col[x] = (int16_t)v;
     }
 }
@@ -248,13 +286,29 @@ static void xs_follow(void)
     xs.disp_serial += (uint32_t)moved;
 }
 
-static void xs_analyze(const int16_t *ring, uint32_t w)
+static void xs_begin(const int16_t *ring, uint32_t w)
 {
     xs_load(ring, w);
-    xs_fft();
+    xs_stages(1u, XS_BEGIN_STAGES);
+    xs.pend = 1;
+}
+
+static int xs_end(void)
+{
+    if (!xs.pend)
+        return 0;
+    xs.pend = 0;
+    xs_stages(XS_BEGIN_STAGES + 1u, XS_BITS);
     xs_split();
     xs_columns();
     xs_follow();
+    return 1;
+}
+
+static void xs_analyze(const int16_t *ring, uint32_t w)
+{
+    xs_begin(ring, w);
+    xs_end();
 }
 
 static void xs_row_push(void)
@@ -273,7 +327,7 @@ static void xs_row_push(void)
         xs.row_serial++;
 }
 
-static int xs_bin_db(uint32_t k) { return k < XS_NB ? xs.db[k] : XS_DB_FLOOR; }
+static int xs_bin_db(uint32_t k) { return k < XS_HALF ? XS_BIN(k) : k == XS_HALF ? xs.z[1] : XS_DB_FLOOR; }
 static int xs_col_db(int x) { return (unsigned)x < (unsigned)XS_W ? xs.col[x] : XS_DB_FLOOR; }
 static int xs_disp_db(int x) { return (unsigned)x < (unsigned)XS_W ? xs.disp[x] : XS_DB_FLOOR; }
 static int xs_peak_db(int x) { return (unsigned)x < (unsigned)XS_W ? xs.peak[x] : XS_DB_FLOOR; }

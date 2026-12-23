@@ -54,7 +54,7 @@ static void audio_block(int32_t *out, uint32_t n)       /* mix (fx.c), then Q15 
 #if FELUCCA_XENOSYNTH
     if (!scope_mix && xs_cap_on)                        /* (FM-1 Xenosynth's SPECTRUM: the same, every sample) */
         for (i = 0; i < n; i++)
-            xs_cap[xs_cap_w++ & 1023u] = (int16_t)out[2u * i];
+            xs_cap[xs_cap_w++ & (XS_CAP_N - 1u)] = (int16_t)out[2u * i];
 #endif
     click_render(out, n);                               /* the metronome (click.c): the DAC only, not USB */
     for (i = 0; i < n; i++) {

@@ -10623,7 +10623,7 @@ static int test_xenosynth(void)
     bad += check("  the view stays: ENV and back, CLOCK and back (HOME there goes HOME, no step); SELECT: the pages", ok);
     {   /* a 1 kHz tone in the capture: the SPECTRUM shows it at its column, then silence settles and stops the redraws */
         uint32_t i;
-        for (i = 0; i < 1024u; i++)
+        for (i = 0; i < XS_N; i++)
             xs_cap[i] = (int16_t)lrint(16000.0 * sin(2 * M_PI * 1000.0 * i / FS));
         frames(64);
         ok = xs_disp_db(XS_GRID_1K) > -16 * 16 && xs_disp_db(XS_GRID_100) < -60 * 16;
