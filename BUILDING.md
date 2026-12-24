@@ -65,6 +65,9 @@ and the version string `v1.8.1`; the package is `build/felucca-1.8.1.fwsc`, and
 `build/release-1.8.1/` holds what a release ships: the package, the app
 (`felucca-1.8.1-app.bin`), `SHA256SUMS`, the sample attribution, `LICENSE`, `LICENSING.md` and
 `LICENSES/` (the package contains Apache-2.0 SDK files, so the licence texts travel with it).
+FM-1 Xenosynth (`FELUCCA_XENOSYNTH`, XEN_FORK.md) has its own identity: `FM-1_47` and X, Y, Z (`FM-1_47181` for
+1.8.1, `FM-1_47000` without `--release`), the package `build/xenosynth-1.8.1.fwsc`; `FELUCCA_XENOSYNTH=0` builds
+Felucca's.
 
 Build options (environment, `0` or `1`; defaults in `firmware/src/felucca.c`, `core.h` and `icons.c`):
 

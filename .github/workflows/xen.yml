@@ -2,7 +2,7 @@
 # FM-1 Xenosynth (the Felucca fork with XEN) on every push to main:
 #   tests     the quick host tests (tools/xen/test.sh): XEN, every engine's renders, the UI
 #   emulator  the virtual FM-1 (web/emu) in WebAssembly, checked in Node
-#   firmware  the package for a real FM-1 (build/felucca-X.Y.Z-xen.fwsc), then Felucca's full host suite;
+#   firmware  the package for a real FM-1 (build/xenosynth-X.Y.Z.fwsc, identity FM-1_47XYZ), then Felucca's full host suite;
 #             it needs JieLi's toolchain and SDK from their servers: if those fail, the site goes out without it
 #   pages     https://<owner>.github.io/<repo>/: the virtual FM-1, the installer for the package, the editor
 name: FM-1 Xenosynth
@@ -92,21 +92,30 @@ jobs:
         run: |
           [ -f ~/fw-AC79_AIoT_SDK/cpu/wl82/tools/uboot.boot ] || git clone --depth 1 \
             --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
-      - name: build (version vX.Y.Z-xen)
+      - name: build (version vX.Y.Z-xen, package xenosynth-X.Y.Z.fwsc, identity FM-1_47XYZ)
         id: build
         run: |
           VER=$(sed -n 's/^#define FELUCCA_VERSION "v\([^"]*\)".*/\1/p' firmware/src/felucca.c | head -n 1)
           REL="${VER}-xen"
           ./build.sh --release "$REL"
           echo "release=$REL" >> "$GITHUB_OUTPUT"
+          echo "package=build/xenosynth-$VER.fwsc" >> "$GITHUB_OUTPUT"
+          # the identity in the package's marker: the fork's own, FM-1_47 and the version's digits
+          ID=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import fm1_install as I; print(I.product_of(open(sys.argv[1], "rb").read()))' "build/xenosynth-$VER.fwsc")
+          WANT="FM-1_47$(echo "$VER.0" | tr -d . | cut -c1-3)"
+          [ "$ID" = "$WANT" ] || { echo "::error::package identity $ID, expected $WANT"; exit 1; }
+          # and the one the app answers the handshake with (FELUCCA_ID, bsp/chip/ota.c): the same text in its image
+          python3 -c 'import sys; sys.exit(sys.argv[2].encode() + b"\0" not in open(sys.argv[1], "rb").read())' \
+            build/felucca.bin "$ID" || echo "::warning::$ID not found in build/felucca.bin: check the FM-1's identity after the install"
+          echo "identity $ID"
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ steps.build.outputs.release }}
           path: build/release-${{ steps.build.outputs.release }}
       - name: Felucca's full host suite (after the build, as BUILDING.md)
-        # A release build names its package felucca-<release>.fwsc; run_tests.sh looks for build/felucca.fwsc.
+        # A release build names its package xenosynth-<version>.fwsc; run_tests.sh looks for build/felucca.fwsc.
         run: |
-          cp "build/felucca-${{ steps.build.outputs.release }}.fwsc" build/felucca.fwsc
+          cp "${{ steps.build.outputs.package }}" build/felucca.fwsc
           AC79_SDK="$HOME/fw-AC79_AIoT_SDK" sh tests/run_tests.sh
 
   pages:
@@ -134,10 +143,10 @@ jobs:
       - name: the site
         run: |
           mkdir -p site
-          PKG=$(ls build/fw/felucca-*.fwsc 2>/dev/null | head -n 1 || true)
+          PKG=$(ls build/fw/xenosynth-*.fwsc 2>/dev/null | head -n 1 || true)
           if [ -n "$PKG" ]; then
             REL=$(basename "$PKG" .fwsc)
-            REL=${REL#felucca-}
+            REL=${REL#xenosynth-}
             python3 web/make_site.py "$PKG" "$REL" site
             FW="$REL"
           else

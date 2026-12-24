@@ -49,7 +49,8 @@ static int ota_frame_get(const uint8_t **p, uint32_t *n)
 '''
 
 FIXTURE = r'''
-#define FELUCCA_ID "FM-1_900"
+#define FELUCCA_ID "FM-1_47186"   /* FM-1 Xenosynth's (tools/build.py): the plain query gets NAME_ and three digits */
+#define ID_PLAIN "FM-1_471"
 @EDITOR_FIXTURE@
 static uint32_t dispatch_flash_hooks;
 static int ota_erase(uint32_t off) { (void)off; dispatch_flash_hooks++; return -1; }
@@ -124,26 +125,30 @@ static int editor_race(uint32_t cmd, uint8_t first, uint8_t second)
     printf("PASS: cmd %u [%u,%u] complete %u-byte reply survives arrival between services\n", cmd, first, second, expected_n);
     return 0;
 }
-static void identity_frame(void)
+static void identity_frame(int full)
 {
-    const uint8_t request[] = {0, 0x59, 0x11, 0, 0, 0, 0xFF};
+    const uint8_t plain[] = {0, 0x59, 0x11, 0, 0, 0, 0xFF}, whole[] = {0, 0x59, 0x11, 1, 0, 0, 1, 0xFE};
     dispatch_frame[0] = 0xF0;
-    dispatch_frame_n = 1u + ota_pack7(request, sizeof request, dispatch_frame + 1);
+    dispatch_frame_n = 1u + (full ? ota_pack7(whole, sizeof whole, dispatch_frame + 1)
+                                  : ota_pack7(plain, sizeof plain, dispatch_frame + 1));
     dispatch_frame[dispatch_frame_n++] = 0xF7;
 }
-static int identity(uint32_t race)
+/* full 0: M-UPGRADE's query (NAME_ and three digits), 1: the installers' with the body 01 (the whole identity) */
+static int identity(uint32_t race, int full)
 {
     uint8_t decoded[64];
-    identity_frame();
+    const char *want = full ? FELUCCA_ID : ID_PLAIN;
+    identity_frame(full);
     prepare(race);
     if (!rounds(race)) return 1;
     uint32_t n = host_wire_n > 2u ? ota_unpack7(host_wire + 1, host_wire_n - 2u, decoded, sizeof decoded) : 0u;
     if (n != 34u || decoded[0] || decoded[1] != 0x59 || decoded[2] != 0x11 || decoded[3] != 27u ||
-        memcmp(decoded + 6, FELUCCA_ID, sizeof FELUCCA_ID - 1u) || sx_made != sx_taken || sx_busy) {
-        puts("FAIL: M-UPGRADE identity not answered/released");
+        memcmp(decoded + 6, want, strlen(want)) || decoded[6 + strlen(want)] || sx_made != sx_taken || sx_busy) {
+        printf("FAIL: %s identity not answered/released\n", full ? "the whole" : "M-UPGRADE");
         return 1;
     }
-    printf("PASS: M-UPGRADE identity (%s)\n", race ? "arrival between services" : "already pending");
+    printf("PASS: %s identity %s (%s)\n", full ? "the whole" : "M-UPGRADE", want,
+           race ? "arrival between services" : "already pending");
     return 0;
 }
 static int unknown(uint32_t race)
@@ -170,10 +175,12 @@ int main(int argc, char **argv)
     switch (atoi(argv[1])) {
     case 0: return editor_race(ED_DESC, 0, 29);
     case 1: return editor_race(ED_TRACK_STEP, 0, 50);
-    case 2: return identity(0);
-    case 3: return identity(1);
+    case 2: return identity(0, 0);
+    case 3: return identity(1, 0);
     case 4: return unknown(0);
     case 5: return unknown(1);
+    case 6: return identity(0, 1);
+    case 7: return identity(1, 1);
     default: return 2;
     }
 }
@@ -242,6 +249,8 @@ class SysexDispatch(unittest.TestCase):
     def test_ota_identity(self):
         self.run_case(2, "identity-ready")
         self.run_case(3, "identity-race")
+        self.run_case(6, "identity-full-ready")
+        self.run_case(7, "identity-full-race")
 
     def test_unknown_cleanup(self):
         self.run_case(4, "unknown-ready")

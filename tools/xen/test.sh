@@ -43,6 +43,14 @@ $CC -O1 -w -DFELUCCA_XENOSYNTH=0 $I -o "$OUT/ui_test_felucca" tests/ui_test.c -l
 run "UI with FELUCCA_XENOSYNTH=0: Felucca's behaviour, all of its checks" "$OUT/ui_test_felucca"
 $CC -O1 -w -DFELUCCA_ADPCM=1 $I -o "$OUT/ui_test_adpcm" tests/ui_test.c -lm
 run "UI with ADPCM (XEN then engine 15)" "$OUT/ui_test_adpcm"
+# FM-1 Xenosynth's own package identity (FM-1_47 + the version's digits): build.py, the package marker, the site, and
+# the handshake's answers (bsp/chip/ota.c: plain NAME_ and three digits, the body 01 query the whole; the loader's whole)
+run "identity: build.py FM-1_47XYZ / FM-1_47000 (Felucca's at 0), package marker, make_site.py, fm1pkg.js" \
+    "$PY" tests/xen_identity_test.py
+$CC -O1 -w "-DFELUCCA_ID=\"FM-1_47186\"" "-DWANT_PLAIN=\"FM-1_471\"" -o "$OUT/xen_identity_test" tests/xen_identity_test.c
+run "identity: the firmware answers FM-1_471 (M-UPGRADE), FM-1_47186 to the full query" "$OUT/xen_identity_test"
+$CC -O1 -w -DFELUCCA_LOADER "-DFELUCCA_ID=\"ota-FM-1_900\"" -o "$OUT/xen_identity_ldr" tests/xen_identity_test.c
+run "identity: the update loader answers ota-FM-1_900 (hosts find ota-FM-1)" "$OUT/xen_identity_ldr"
 # The UI renders (tests/ui_render.c): every screen in every palette, the XEN HOME graph's included, the layout lint
 mkdir -p "$OUT/ui_new/ppm"
 $CC -O1 -w "-DFELUCCA_VERSION=\"XEN\"" $I -Itests -o "$OUT/ui_render" tests/ui_render.c -lm

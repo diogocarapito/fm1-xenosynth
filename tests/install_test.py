@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import fm1_install as I  # noqa: E402
 
-I.DELAY.update(open=0, start=0.01, reply=0, loader=0.01, reboot=0.01, retry=0.02, poll=0.05, hs=0.1,
+I.DELAY.update(open=0, start=0.01, reply=0, loader=0.01, reboot=0.01, retry=0.02, poll=0.05, hs=0.1, hs_full=0.05,
                idle_check=0.4, idle_write=0.4, wait_loader=2, wait_reboot=2)
 failed = 0
 
@@ -65,11 +65,13 @@ class FakeLink:
 
 
 class FakeFM1:
-    """a MIDI backend with one FM-1 on it"""
+    """a MIDI backend with one FM-1 on it. As bsp/chip/ota.c, a firmware answers the plain handshake with its name, '_'
+    and three digits and HS_FULL with its whole identity; the stock firmware, the loader and full=False (an older
+    build) don't answer HS_FULL"""
 
     def __init__(self, image, identity="FM-1_015", name="FM-1", unplug_after=None, after_write="FM-1_900",
-                 stall_after=None, bad_addr=None):
-        self.image, self.unplug_after, self.after_write = image, unplug_after, after_write
+                 stall_after=None, bad_addr=None, full=None):
+        self.image, self.unplug_after, self.after_write, self.full = image, unplug_after, after_write, full
         self.stall_after, self.bad_addr = stall_after, bad_addr
         self.served = self.bad = self.upgrades = 0
         self.sent, self.links, self.gen, self.lock = [], [], 0, threading.Lock()
@@ -98,10 +100,20 @@ class FakeFM1:
             if link.gen == self.gen and not link.closed:
                 link.q.put(bytes(pkt))
 
+    def answer(self, full):
+        t = self.identity
+        if not full and not t.startswith("ota-") and "_" in t:
+            t = t[:t.index("_") + 4]
+        t = t.encode()
+        self.tx(b"\xF0" + I.pack7(bytes([0, 0x59, 0x11, 0, 0, 0]) + t + bytes(28 - len(t))) + b"\xF7")
+
     def rx(self, d):
         if d == I.HS_QUERY:
-            t = self.identity.encode()
-            self.tx(b"\xF0" + I.pack7(bytes([0, 0x59, 0x11, 0, 0, 0]) + t + bytes(28 - len(t))) + b"\xF7")
+            self.answer(False)
+        elif d == I.HS_FULL:
+            ota, stock = self.identity.startswith("ota-"), self.identity in ("FM-1_015", "FM-1_016")
+            if self.full if self.full is not None else not (ota or stock):
+                self.answer(True)
         elif d == I.UPGRADE:
             self.upgrades += 1
             first = self.bad_addr if self.bad_addr is not None else 0
@@ -206,6 +218,26 @@ def installs():
     dev = FakeFM1(image, identity="ota-FM-1_900", name="Felucca Update")
     rc, out, err = cli(["--info"], dev)
     ok(rc == 0 and "update loader" in out, "--info: device in update mode")
+
+    # FM-1 Xenosynth: its own identity, FM-1_47 and the version's digits (tools/build.py); the plain handshake gets
+    # "FM-1_471" (M-UPGRADE's three digits), HS_FULL the whole identity
+    raw = package("FM-1_47186")
+    ok(I.product_of(raw) == "FM-1_47186", "product_of: FM-1 Xenosynth's FM-1_47186")
+    xen = pkgfile("xen.fwsc", raw)
+    dev = FakeFM1(I.logical_image(raw), after_write="FM-1_47186")
+    rc, out, err = cli([xen, "--yes"], dev)
+    ok(rc == 0 and dev.bad == 0 and "done: the FM-1 runs FM-1_47186" in out, "install FM-1_47186 from stock: its whole identity after")
+    dev = FakeFM1(I.logical_image(raw), after_write="FM-1_47186", full=False)
+    rc, out, err = cli([xen, "--yes"], dev)
+    ok(rc == 6 and "reports FM-1_471" in err, "... a firmware that answers the plain query only -> exit 6")
+    dev = FakeFM1(image, identity="FM-1_47186", name="Felucca")
+    rc, out, err = cli(["--info"], dev)
+    ok(rc == 0 and "FM-1_47186" in out, "--info: FM-1_47186 (HS_FULL)")
+    dev = FakeFM1(image, identity="FM-1_47186", name="Felucca", after_write="FM-1_900")
+    rc, out, err = cli([p, "--yes"], dev)
+    ok(rc == 0 and dev.bad == 0 and dev.upgrades == 2 and "runs FM-1_900" in out, "install Felucca from FM-1_47186")
+    ok(I.HS_FULL in dev.sent and I.unpack7(I.HS_FULL[1:-1])[:8] == bytes([0, 0x59, 0x11, 1, 0, 0, 1, 0xFE]),
+       "HS_FULL (00 59 11, body 01) asked after a three-digit answer")
 
     dev = FakeFM1(image, identity="\x1b[2J\x1b]0;x\x07FM-1_905", name="Felucca")
     rc, out, err = cli(["--info"], dev)

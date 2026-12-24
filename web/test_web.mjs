@@ -1648,17 +1648,21 @@ async function packages() {
   const logical = py(`import sys; raw = open(sys.argv[1], "rb").read()
 sys.stdout.buffer.write(b"".join(raw[i * 48:i * 48 + 47] for i in range(20)) + raw[960:])`, pkg);
   ok(eq(logicalImage(raw), logical), "fm1pkg.js logicalImage");
-  ok(/^FM-1_9\d\d$/.test(productOf(raw)), "fm1pkg.js productOf");
+  ok(/^FM-1_(9\d\d|47\d{3})$/.test(productOf(raw)), "fm1pkg.js productOf (Felucca's FM-1_9xx, FM-1 Xenosynth's FM-1_47xyz)");
 }
 
 /* ------------------------------------------------- update protocol (fm1ota.js) --- */
 const HS = [0xF0, 0x00, 0x32, 0x45, 0x00, 0x00, 0x00, 0x40, 0x7F, 0xF7];
+const HS_FULL = [0xF0, ...pack7([0, 0x59, 0x11, 1, 0, 0, 1, 0xFE]), 0xF7];   /* the handshake with the body 01 */
 const UPGRADE = [0xF0, 0x22, 0x24, 0x35, 0x7F, 0xF7];
 
-/* an FM-1 on WebMIDI: identity, then "device asks, host answers" reads of the image */
+/* an FM-1 on WebMIDI: identity, then "device asks, host answers" reads of the image. As bsp/chip/ota.c, a firmware
+ * answers HS with its name, '_' and three digits and HS_FULL with its whole identity; the stock firmware, the loader and
+ * full: false (an older build) don't answer HS_FULL */
 class FakeFM1 {
-  constructor(image, { unplugAfter = Infinity } = {}) {
+  constructor(image, { unplugAfter = Infinity, afterWrite = "FM-1_900", full = null } = {}) {
     this.image = image; this.unplugAfter = unplugAfter; this.served = 0; this.bad = 0;
+    this.afterWrite = afterWrite; this.full = full; this.fullAsked = 0;
     this.access = { inputs: new Map(), outputs: new Map() };
     this.boot("FM-1_015", "FM-1");
   }
@@ -1676,8 +1680,13 @@ class FakeFM1 {
   }
   tx(bytes) { const i = this.input; setTimeout(() => { if (i.state === "connected" && i.onmidimessage) i.onmidimessage({ data: Uint8Array.from(bytes) }); }, 1); }
   rx(d) {
-    if (eq(d, HS)) {
-      const t = [...new TextEncoder().encode(this.identity)];
+    const ota = this.identity.startsWith("ota-");
+    if (eq(d, HS) || eq(d, HS_FULL)) {
+      const full = eq(d, HS_FULL);
+      if (full) this.fullAsked++;
+      if (full && !(this.full ?? !(ota || ["FM-1_015", "FM-1_016"].includes(this.identity)))) return;
+      const u = this.identity.indexOf("_");
+      const t = [...new TextEncoder().encode(full || ota || u < 0 ? this.identity : this.identity.slice(0, u + 4))];
       const body = [0, 0x59, 0x11, 0, 0, 0, ...t, ...new Array(28 - t.length).fill(0)];
       this.tx([0xF0, ...pack7(body), 0xF7]);
     } else if (eq(d, UPGRADE)) {
@@ -1695,7 +1704,7 @@ class FakeFM1 {
       this.served++;
       if (this.served >= this.unplugAfter) { this.input.state = this.output.state = "disconnected"; return; }
       if (addr === 0xE0000000) setTimeout(() => this.boot("ota-FM-1_900", "Felucca Update"), 300);
-      else if (addr === 0xF0000000) setTimeout(() => this.boot("FM-1_900", "Felucca"), 300);
+      else if (addr === 0xF0000000) setTimeout(() => this.boot(this.afterWrite, "Felucca"), 300);
       else this.next();
     }
   }
@@ -1731,6 +1740,20 @@ async function updater() {
   ok(e && e.code === "lost", "fm1ota.js: unplugged in step 1 -> error code 'lost'");
   const e2 = await new Updater({ inputs: new Map(), outputs: new Map() }).install(image, "FM-1_900").then(() => null, (x) => x);
   ok(e2 && e2.code === "notfound", "fm1ota.js: no device -> error code 'notfound'");
+
+  /* FM-1 Xenosynth: its own identity FM-1_47 + the version's digits (tools/build.py). The plain handshake gets
+   * "FM-1_471" (M-UPGRADE's three digits), HS_FULL the whole identity, which the install checks */
+  const dev4 = new FakeFM1(image, { afterWrite: "FM-1_47186" });
+  const got4 = await new Updater(dev4.access).install(image, "FM-1_47186");
+  ok(got4 === "FM-1_47186" && dev4.bad === 0 && dev4.fullAsked >= 1,
+    "fm1ota.js: install FM-1_47186 from stock: its whole identity after (HS_FULL)");
+  const dev5 = new FakeFM1(image, { afterWrite: "FM-1_47186", full: false });
+  const e5 = await new Updater(dev5.access).install(image, "FM-1_47186").then(() => null, (x) => x);
+  ok(e5 && e5.code === "mismatch" && e5.detail === "FM-1_471", "fm1ota.js: ... plain answer only -> 'mismatch' (FM-1_471)");
+  const dev6 = new FakeFM1(image);
+  dev6.boot("FM-1_47186", "Felucca");
+  const got6 = await new Updater(dev6.access).install(image, "FM-1_900");
+  ok(got6 === "FM-1_900" && dev6.bad === 0, "fm1ota.js: install Felucca from FM-1_47186");
 }
 
 await editorMock();

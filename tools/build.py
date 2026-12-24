@@ -50,11 +50,26 @@ SDK_SHA256 = {
 }
 
 PRODUCT = "FM-1_900"                # package identity; release builds are FM-1_9XY
+# FM-1 Xenosynth (FELUCCA_XENOSYNTH, firmware/src/core.h: 1 unless FELUCCA_XENOSYNTH=0 or FELUCCA_XEN=0) has an identity
+# of its own, as the Firmware Hub asks (no other firmware's number): FM-1_47 and the release's X, Y and Z (1.8.6 ->
+# FM-1_47186), FM-1_47000 for other builds; its packages are xenosynth-X.Y.Z.fwsc. The update loader keeps Felucca's
+# "ota-FM-1_900" (firmware/loader/loader.c: hosts find it by "ota-FM-1", M-UPGRADE 3.11 takes three digits at most)
+XENOSYNTH = os.environ.get("FELUCCA_XENOSYNTH", os.environ.get("FELUCCA_XEN")) != "0"
+if XENOSYNTH:
+    PRODUCT = "FM-1_47000"
 VERSION = None                      # FELUCCA_VERSION for release builds (default: firmware/src/felucca.c)
 # FELUCCA_CPU2 (firmware/src/felucca.c), unset or 1, the default (1.6.1): the second core is built in, its entry and
 # stacks (firmware/bsp/chip/fm1_cpu1.S) linked and its waiting loop (.c1_text) checked; MENU > SYSTEM > 2ND CORE starts it
 # (OFF by default: one core, as 1.6). FELUCCA_CPU2=0: none of it is built (1.6's one-core code and RAM)
 CPU2 = os.environ.get("FELUCCA_CPU2") != "0"
+
+
+def xen_release(release):
+    """FM-1 Xenosynth's identity and package name for --release X.Y[.Z[.W]][-suffix]: FM-1_47 and X, Y, Z (0 when there
+    is none; W is not counted), xenosynth-X.Y.Z.fwsc (the version's -xen dropped: 1.8.6-xen -> FM-1_47186,
+    xenosynth-1.8.6.fwsc)"""
+    return ("FM-1_47" + "".join((release.split("-")[0].split(".") + ["0"])[:3]),
+            f"xenosynth-{release.removesuffix('-xen')}.fwsc")
 
 
 def toolchain():
@@ -208,7 +223,8 @@ def build_app():
     flags = [*CFLAGS, *HAL_INC, "-Ifirmware/src", "-Ibuild/gen"]
     for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_CDC",
                  "FELUCCA_UART", "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_UAC_48K", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4",
-                 "FELUCCA_CDC_DEFAULT", "FELUCCA_UAC_AS_FIRST", "FELUCCA_UAC_MIDI_LAST", "FELUCCA_CPU2", "FELUCCA_ADPCM"):
+                 "FELUCCA_CDC_DEFAULT", "FELUCCA_UAC_AS_FIRST", "FELUCCA_UAC_MIDI_LAST", "FELUCCA_CPU2", "FELUCCA_ADPCM",
+                 "FELUCCA_XEN", "FELUCCA_XENOSYNTH"):
         v = os.environ.get(flag)    # unset: the default in firmware/src/felucca.c
         if v in ("0", "1"):
             flags.append(f"-D{flag}={v}")
@@ -390,7 +406,7 @@ def mmio_check():
 def main():
     global PRODUCT, VERSION
     ap = argparse.ArgumentParser()
-    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string vX.Y")
+    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY (FM-1 Xenosynth: FM-1_47XYZ), version string vX.Y")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     a = ap.parse_args()
     name = "felucca.fwsc"
@@ -401,6 +417,8 @@ def main():
         PRODUCT = "FM-1_9" + m[1] + m[2]
         VERSION = "v" + a.release.lower()      # e.g. v1.0, v1.1-rc1
         name = f"felucca-{a.release}.fwsc"
+        if XENOSYNTH:
+            PRODUCT, name = xen_release(a.release)
     if not (FW / "engines" / "src" / "felucca_engine.h").exists():
         raise SystemExit("firmware/engines is empty: the Felucca-Engines submodule "
                          "(git submodule update --init, or clone with --recurse-submodules)")
@@ -440,7 +458,7 @@ def main():
         rel = OUT / f"release-{a.release}"
         shutil.rmtree(rel, ignore_errors=True)
         (rel / "LICENSES").mkdir(parents=True)
-        app = f"felucca-{a.release}-app.bin"
+        app = name.removesuffix(".fwsc") + "-app.bin"
         (rel / name).write_bytes(pkg)
         (rel / app).write_bytes(img)
         (rel / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(b).hexdigest()}  {n}\n"

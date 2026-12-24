@@ -8,8 +8,16 @@ preset library. The engine is described in [docs/XEN.md](docs/XEN.md), the desig
 
 Everything else is upstream Felucca, kept up to date by rebasing (below). This fork is not supported by Hügelton: report
 its problems here, not on Felucca's tracker. The code keeps Felucca's names (`felucca.c`, `FELUCCA_*`, `felucca.wasm`,
-the `felucca-X.Y.Z-xen.fwsc` package, the FM-1's USB name "Felucca") so that the rebase stays clean and Felucca's
-installer and editor still find the FM-1.
+the FM-1's USB name "Felucca") so that the rebase stays clean and Felucca's installer and editor still find the FM-1.
+
+**Its own identity.** The package and the firmware are the fork's own: `xenosynth-X.Y.Z.fwsc`, identity
+`FM-1_47XYZ` (`FM-1_47186` for 1.8.6; `FM-1_47000` for builds without `--release`), not Felucca's `FM-1_9XY`, as the
+[Firmware Hub](https://thefirmwarehub.com/submit/) asks (`tools/build.py`, `FELUCCA_XENOSYNTH`; at 0 a build is
+Felucca's `FM-1_9XY` again). The running firmware answers M-UPGRADE's plain handshake with `FM-1_471` (name, `_` and
+three digits: M-UPGRADE 3.11 refuses more) and the installers' query with the body `01` with the whole `FM-1_47186`,
+which they compare with the package after an install (`firmware/bsp/chip/ota.c`; `web/fm1ota.js` and
+`tools/fm1_install.py` ask for it). The update loader keeps Felucca's `ota-FM-1_900`: hosts find a waiting loader by
+`ota-FM-1`, M-UPGRADE takes it, and the hub resumes an interrupted update of the `FM-1_9NN` form (its notes on Felucca's loader).
 
 ## What is where
 
@@ -72,8 +80,8 @@ does this for new forks), click the button, then *FM-1 Xenosynth > Run workflow*
 
 - **tests**: `tools/xen/test.sh`, plus the preset renders as WAVs
 - **emulator**: the virtual FM-1, checked against the native build bit for bit
-- **firmware**: `felucca-X.Y.Z-xen.fwsc`, built with JieLi's toolchain and SDK, then Felucca's full test suite
-  (downloadable from the run's *Artifacts*)
+- **firmware**: `xenosynth-X.Y.Z.fwsc` (identity `FM-1_47XYZ`, checked in the package), built with JieLi's toolchain
+  and SDK, then Felucca's full test suite (downloadable from the run's *Artifacts*)
 - **pages**: the site with the virtual FM-1, the installer for that package and the web editor
 
 ## 4. A real FM-1
@@ -90,7 +98,7 @@ does this for new forks), click the button, then *FM-1 Xenosynth > Run workflow*
    ```
 
    or with the command-line installer: `pip3 install mido python-rtmidi` and
-   `python3 tools/fm1_install.py build/felucca-X.Y.Z-xen.fwsc`.
+   `python3 tools/fm1_install.py build/xenosynth-X.Y.Z.fwsc` (it should end with `done: the FM-1 runs FM-1_47XYZ`).
 
 Installing firmware is at your own risk. Felucca 1.8.2 and later handle the newer UC25HQ80 flash. If an install
 fails and the FM-1 no longer starts, see [FM-1-transporter](https://github.com/kurogedelic/FM-1-transporter).
