@@ -43,6 +43,10 @@ $CC -O1 -w -DFELUCCA_XENOSYNTH=0 $I -o "$OUT/ui_test_felucca" tests/ui_test.c -l
 run "UI with FELUCCA_XENOSYNTH=0: Felucca's behaviour, all of its checks" "$OUT/ui_test_felucca"
 $CC -O1 -w -DFELUCCA_ADPCM=1 $I -o "$OUT/ui_test_adpcm" tests/ui_test.c -lm
 run "UI with ADPCM (XEN then engine 15)" "$OUT/ui_test_adpcm"
+$CC -O1 -w -Ibuild/gen -DFELUCCA_XENOSYNTH=1 -o "$OUT/settings_test" tests/settings_test.c
+run "settings: XENO once on settings another firmware (Felucca, an older Xenosynth) saved, the user's palette kept after" "$OUT/settings_test"
+$CC -O1 -w -Ibuild/gen -DFELUCCA_XENOSYNTH=0 -o "$OUT/settings_test_felucca" tests/settings_test.c
+run "settings with FELUCCA_XENOSYNTH=0: the palette as saved, Xenosynth's mark kept" "$OUT/settings_test_felucca"
 # The UI renders (tests/ui_render.c): every screen in every palette, the XEN HOME graph's included, the layout lint
 mkdir -p "$OUT/ui_new/ppm"
 $CC -O1 -w "-DFELUCCA_VERSION=\"XEN\"" $I -Itests -o "$OUT/ui_render" tests/ui_render.c -lm

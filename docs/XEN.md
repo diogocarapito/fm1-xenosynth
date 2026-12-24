@@ -393,9 +393,24 @@ pink, blue, turquoise) when XENO is the palette in use (not CUSTOM):
 
 Its contrast passes the generator's checks (text 15.7:1 on BG, values 11.9:1,
 the pink accent 5.6:1 on SURF) and the renders' lint. In RGB565 on the screen.
-Stored settings name palettes by a tagged index, so a stored Felucca palette
-stays what it was; the editor's COLOR lists XENO 11th (CUSTOM, when one is
-stored, after it). With `FELUCCA_XENOSYNTH=0` it is not built: ten palettes,
+Stored settings name palettes by a tagged index; the editor's COLOR lists XENO
+11th (CUSTOM, when one is stored, after it).
+
+An update keeps the settings, so a FM-1 that ran Felucca would keep Felucca's
+GREY. The Xenosynth therefore marks the settings it saves (byte
+`favorites.factory[13][30]`, part of SLICE's favourites row that no preset
+reaches: `0xA0` + the palette it saved last; `settings_persist.c`). On settings
+without the mark (saved by Felucca, another firmware or a Xenosynth before the
+mark) it switches to XENO **once** and saves that; CUSTOM's colours stay stored
+(COLOR still offers CUSTOM) but are no longer in use. From then on the palette
+the user picks, GREY included, is kept across power-ons and updates. Felucca
+keeps the byte as saved; it reads XENO as GREY and saves GREY with any setting
+it changes, so a mark of XENO under a stored GREY is read as XENO again, while
+another palette picked under Felucca is kept. The browser's FM-1 does the same
+with the settings kept in the browser.
+
+The XEN views take their colours from the palette in use (the labels and bars
+in ACCENT, the curve in THEME); only XENO adds the ramp above. With `FELUCCA_XENOSYNTH=0` it is not built: ten palettes,
 GREY by default.
 
 ## The font: Terminus

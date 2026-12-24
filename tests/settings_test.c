@@ -32,6 +32,9 @@ int main(void)
     original.panel = PANEL_DEFAULT; original.panel.enc[0] = 3;
     original.favorites.factory[8][0] = 1;
     original.favorites.user = 1u << 31; original.favorites.filter = 1;
+#if FELUCCA_XENOSYNTH
+    original.favorites.factory[13][30] = XS_MARK_TAG | UI_GREY_INDEX;   /* (a record Xenosynth saved: its GREY is kept) */
+#endif
     p = original;
     assert(settings_import(&p, sizeof p) == 1); settings_init();
     assert(settings.palette == UI_GREY_INDEX && fx_lowcut && settings.zoom && panel.enc[0] == 3);
@@ -205,6 +208,61 @@ int main(void)
         memset(&q, 0, sizeof q); settings_export(&q); assert(!memcmp(&q.favorites, &p.favorites, sizeof q.favorites));
         assert(settings_import(&q, sizeof q) == 1 && settings_import(&q, sizeof q) == 1);
         for (i = 0; i < 32u; i++) assert(favorites.factory[14][i] == (uint8_t)(i * 29u + 3u));
+        p = original; assert(settings_import(&p, sizeof p) == 1);
+    }
+#endif
+#if FELUCCA_XENOSYNTH
+    {   /* FM-1 Xenosynth: XENO once on settings another firmware saved (settings_persist.c xs_palette_adopt, the mark in
+         * favorites.factory[13][30]); the user's palette kept from then on */
+        persist_t q, r;
+        uint32_t b;
+        q = original; q.favorites.factory[13][30] = 0; q.palette = palette_to_stored(UI_GREY_INDEX);   /* Felucca's */
+        q.favorites.factory[15][0] = 0x12; q.favorites.factory[15][12] = CPAL_STORED | CPAL_ACTIVE | CPAL_V2;   /* CUSTOM on */
+        assert(settings_import(&q, sizeof q) == 1); settings_init();
+        assert(settings.palette == UI_XENO_INDEX && xs_adopted && palette_cur() == UI_XENO_INDEX);
+        assert(favorites.factory[15][12] == (CPAL_STORED | CPAL_V2) && favorites.factory[15][0] == 0x12);   /* colours kept */
+        assert(q.palette == palette_to_stored(UI_GREY_INDEX) && !q.favorites.factory[13][30]);   /* (as stored: a save differs) */
+        r = q; settings_export(&r);
+        assert(r.palette == palette_to_stored(UI_XENO_INDEX) && r.favorites.factory[13][30] == (XS_MARK_TAG | UI_XENO_INDEX) &&
+               memcmp(&r, &q, sizeof r));
+        assert(settings_import(&r, sizeof r) == 1 && settings.palette == UI_XENO_INDEX && !xs_adopted);   /* the next boot */
+        settings.palette = UI_GREY_INDEX; settings_export(&r);               /* GREY chosen in Xenosynth: kept, twice */
+        assert(r.favorites.factory[13][30] == (XS_MARK_TAG | UI_GREY_INDEX));
+        assert(settings_import(&r, sizeof r) == 1 && settings.palette == UI_GREY_INDEX && !xs_adopted);
+        settings_init(); assert(settings.palette == UI_GREY_INDEX);
+        q = r; assert(settings_import(&q, sizeof q) == 1 && settings.palette == UI_GREY_INDEX && !xs_adopted && !memcmp(&q, &r, sizeof q));
+        ui_cpal_flags |= CPAL_ACTIVE; settings_export(&r);                   /* CUSTOM turned on in Xenosynth: kept */
+        assert(settings_import(&r, sizeof r) == 1 && cpal_on() && !xs_adopted);
+        ui_cpal_flags &= (uint8_t)~CPAL_ACTIVE;
+        /* Felucca -> Xenosynth -> Felucca -> Xenosynth: Felucca reads XENO as GREY and saves that, the favourites byte for
+         * byte: XENO again; a palette chosen there (AMBER) is kept */
+        settings.palette = UI_XENO_INDEX; settings_export(&r);
+        r.palette = palette_to_stored(palette_from_stored(UI_PAL_TAG + 10u + 1u));   /* (an id past Felucca's ten: GREY) */
+        assert(r.palette == palette_to_stored(UI_GREY_INDEX));
+        assert(settings_import(&r, sizeof r) == 1 && settings.palette == UI_XENO_INDEX && xs_adopted);
+        settings.palette = UI_XENO_INDEX; settings_export(&r); r.palette = palette_to_stored(2u);
+        assert(settings_import(&r, sizeof r) == 1 && settings.palette == 2u && !xs_adopted && !strcmp(UI_PALETTES[2].name, "AMBER"));
+        r = original; r.magic = 0x50455233u;                                  /* older records (no favourites): XENO */
+        assert(settings_import(&r, sizeof r - sizeof r.favorites) == 2 && settings.palette == UI_XENO_INDEX && xs_adopted);
+        for (b = 0; b < 256u; b++) {                                          /* only 0xA0 + a palette is the mark */
+            r = original; r.palette = palette_to_stored(5u); r.favorites.factory[13][30] = (uint8_t)b;
+            assert(settings_import(&r, sizeof r) == 1);
+            if ((b & 0xE0u) == XS_MARK_TAG && (b & 0x1Fu) < NPALETTES)
+                assert(settings.palette == 5u && !xs_adopted);
+            else
+                assert(settings.palette == UI_XENO_INDEX && xs_adopted);
+        }
+        settings.magic = 0; settings_init(); assert(settings.palette == UI_XENO_INDEX);   /* no settings: XENO */
+        p = original; assert(settings_import(&p, sizeof p) == 1 && settings.palette == UI_GREY_INDEX);
+    }
+#elif defined(FELUCCA_FAVORITES)
+    {   /* Felucca (FELUCCA_XENOSYNTH 0): the palette as saved, Xenosynth's byte (favorites.factory[13][30]) kept */
+        persist_t q = original;
+        q.favorites.factory[13][30] = 0xA0u | 10u;
+        assert(settings_import(&q, sizeof q) == 1 && settings.palette == UI_GREY_INDEX);
+        settings_init(); assert(settings.palette == UI_GREY_INDEX);
+        settings_export(&q); assert(q.favorites.factory[13][30] == (0xA0u | 10u) && q.palette == palette_to_stored(UI_GREY_INDEX));
+        settings.magic = 0; settings_init(); assert(settings.palette == UI_DEFAULT_INDEX);
         p = original; assert(settings_import(&p, sizeof p) == 1);
     }
 #endif
