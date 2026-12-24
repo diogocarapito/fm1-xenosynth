@@ -10,8 +10,9 @@
  *   keys    one key one step, OCT UP / DOWN one period
  *   alt     ALT's alternating gaps: every partial's pitch against C4 x R ^ (steps / EDO) x m ^ log2(S), m = n - alt / 50
  *           for an even n, within 0.5 cent; the gaps short-long right of 0, long-short left, the partials in order
- *   skew    SKEW's cycles, one partial alone: the up half's share of the cycle, no DC, the taller half's peak the plain
- *           sine's, the halves' peaks d / (1 - d); 0 the plain sine (the fast path); the alias rule on high partials
+ *   skew    SKEW's cycles, one partial alone: the up half's share of the cycle, no DC, the halves' peaks d / (1 - d);
+ *           the make-up gain (the plain sine's RMS within 1 dB up to +-60 %, +6 dB at most, the peak under 2 x the
+ *           sine's, a voice's sum under 2^16); 0 the plain sine (the fast path); the alias rule on high partials
  *   dice    ROLL and NUDGE change the values within their ranges and spring back to 0; ALT and SKEW now and then
  *   text    the value display (2.000, HARM, 3.000, 12 EDO, 16 %)
  *   renders every factory preset: a run over one period, two chords; and three with ALT and SKEW; WAVs in the folder
@@ -395,17 +396,18 @@ static void skew_wave(int sk, uint32_t note, int32_t *out, uint32_t n, uint32_t 
     memset(v, 0, sizeof *v);                         /* (the voice free again for the tests after) */
 }
 
-/* SKEW: the up half takes (1 - s / 50) / 2 of the cycle; no DC; the taller half peaks at the plain sine's level and the
- * other at d / (1 - d) of it; 0 is the plain sine (no skew on any partial: the fast path); the alias rule */
+/* SKEW: the up half takes (1 - s / 50) / 2 of the cycle; no DC; the other half peaks at d / (1 - d) of the taller one;
+ * the make-up gain: the RMS of the plain sine (within 1 dB) up to +-60 %, then +6 dB at most, the peak never 2 x the
+ * sine's; 0 is the plain sine (no skew on any partial: the fast path); the alias rule */
 static void test_skew(void)
 {
-    static const int SK[] = {0, 5, 20, 45, -12, -45};
+    static const int SK[] = {0, 5, 20, 29, 30, 45, -12, -30, -45};
     static int32_t w[1 << 15];
     uint32_t i, j, n = 1u << 15, inc;
     int32_t peak0 = 0;
-    double worst = 0;
+    double worst = 0, rms0 = 0, mkmax = pow(10, 6 / 20.0), rworst = 0;
     for (i = 0; i < NELEM(SK); i++) {
-        double d = 0.5 * (1 - SK[i] / 50.0), sum = 0, dc, duty, pos, up = 0;
+        double d = 0.5 * (1 - SK[i] / 50.0), sum = 0, dc, duty, pos, up = 0, ss = 0, rms, mk, want;
         int32_t hi = 0, lo = 0;
         uint32_t a = 0, b = 0;
         double err = 0, ref = 0;
@@ -418,6 +420,7 @@ static void test_skew(void)
             }
         for (j = a; j < b; j++) {
             sum += w[j];
+            ss += (double)w[j] * w[j];
             up += w[j] > 0 ? 1 : w[j] < 0 ? 0 : 0.5;   /* (a sample at 0 half each side) */
             hi = w[j] > hi ? w[j] : hi;
             lo = w[j] < lo ? w[j] : lo;
@@ -437,16 +440,48 @@ static void test_skew(void)
         CHECK(err < -55, "skew %d: %.1f dB from the ideal shape (16-bit phases in a half)", SK[i], err);
         duty = up / (b - a);
         pos = (double)hi / -lo;
-        if (!SK[i])
+        rms = sqrt(ss / (b - a));
+        if (!SK[i]) {
             peak0 = hi;
+            rms0 = rms;
+        }
+        mk = d < 0.5 ? sqrt((1 - d) / d) : sqrt(d / (1 - d));   /* the RMS the skew takes: the cycle's power is
+                                                                    * ds / (1 - ds) of the sine's, ds the short half */
+        want = mk > mkmax ? 20 * log10(mkmax / mk) : 0;   /* the make-up at its cap: the rest is lost */
         CHECK(fabs(duty - d) < 0.004, "skew %d: the up half %.4f of the cycle, expected %.4f", SK[i], duty, d);
         CHECK(fabs(dc) < 0.002, "skew %d: DC %.4f of the peak", SK[i], dc);
-        CHECK(fabs((hi > -lo ? hi : -lo) - peak0) <= peak0 / 200, "skew %d: the taller half peaks at %d, the sine at %d",
-              SK[i], hi > -lo ? hi : -lo, peak0);
+        CHECK(fabs((hi > -lo ? hi : -lo) - peak0 * (mk < mkmax ? mk : mkmax)) <= peak0 * (mk < mkmax ? mk : mkmax) / 200,
+              "skew %d: the taller half peaks at %d, the sine at %d, the make-up x %.3f", SK[i], hi > -lo ? hi : -lo, peak0,
+              mk < mkmax ? mk : mkmax);
+        CHECK((hi > -lo ? hi : -lo) < 2 * peak0, "skew %d: the peak %d, 2 x the sine's or more", SK[i], hi > -lo ? hi : -lo);
         CHECK(fabs(pos - (1 - d) / d) < 0.01 * ((1 - d) / d > 1 ? (1 - d) / d : 1), "skew %d: up / down peaks %.3f, "
               "expected %.3f", SK[i], pos, (1 - d) / d);
-        printf("xen_test: skew %+3d: up half %.4f of the cycle (%.4f), DC %+.5f, peaks %d / %d, %.1f dB from the ideal\n",
-               SK[i], duty, d, dc, hi, lo, err);
+        CHECK(fabs(20 * log10(rms / rms0) - want) < 1, "skew %d: RMS %+.2f dB from the plain sine's, expected %+.2f",
+              SK[i], 20 * log10(rms / rms0), want);
+        if (!want && fabs(20 * log10(rms / rms0)) > rworst)
+            rworst = fabs(20 * log10(rms / rms0));
+        printf("xen_test: skew %+3d: up half %.4f of the cycle (%.4f), DC %+.5f, peaks %d / %d, RMS %+.2f dB, %.1f dB from "
+               "the ideal\n", SK[i], duty, d, dc, hi, lo, 20 * log10(rms / rms0), err);
+    }
+    printf("xen_test: skew make-up: RMS within %.2f dB of the plain sine up to +-60 %%, +6 dB at most beyond\n", rworst);
+    {   /* the make-up's headroom: a voice's 16 levels (any TILT) times the largest make-up stay under 2^16, so its sum
+         * fits voice_amp's product (mulq15 of up to 65537) and g x a_h, sine x level fit 32 bits (xen_skew_block) */
+        uint32_t tv, k, worst_sum = 0;
+        for (tv = 0; tv <= XEN_TILT_MAX; tv++) {
+            uint16_t lv[XEN_NP];
+            uint32_t sum = 0;
+            xen_partials(0, (int32_t)tv, 0, lv, 0);
+            for (k = 0; k < XEN_NP; k++)
+                sum += lv[k];
+            worst_sum = sum > worst_sum ? sum : worst_sum;
+        }
+        for (k = 0; k <= XEN_ASYM_MAX; k++)
+            CHECK(XEN_SKEW_AS[k] < 65536u && XEN_SKEW_AL[k] <= XEN_SKEW_AS[k], "skew make-up %u: a_h %u / %u", k,
+                  XEN_SKEW_AS[k], XEN_SKEW_AL[k]);
+        CHECK((uint64_t)worst_sum * XEN_SKEW_AS[XEN_ASYM_MAX] / 32768u < 65536u, "skew make-up: a voice's levels sum to %u, "
+              "x %.3f over 2^16", worst_sum, XEN_SKEW_AS[XEN_ASYM_MAX] / 32768.0);
+        printf("xen_test: skew make-up headroom: a voice's levels at most %u, x %.3f = %.0f (under 65536)\n", worst_sum,
+               XEN_SKEW_AS[XEN_ASYM_MAX] / 32768.0, worst_sum * XEN_SKEW_AS[XEN_ASYM_MAX] / 32768.0);
     }
     {   /* SKEW 0 takes the plain sine's path on every partial; the alias rule: full skew low, less higher, none up high */
         track_t *t = &trk[0];

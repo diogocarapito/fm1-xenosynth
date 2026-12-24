@@ -20,9 +20,9 @@
  *                stay two steps, so S's stretch is kept, and up to 90 % no gap closes (xen_index_log2)
  *   SKEW (P_E7)  each sine's cycle becomes two half-sines of different lengths: the short half takes
  *                (1 - value / 50) / 2 of the cycle, the long one the rest, its peak d / (1 - d) of the short one's so
- *                the cycle has no DC (the taller half at the partial's level: never louder than the plain sine).
- *                Right of 0 the up half is the short, tall one, left the down half. The alias rule (xen_skew_at)
- *                lowers it on high partials
+ *                the cycle has no DC. Make-up gain gives the partial back the RMS that costs (sqrt((1 - d) / d), the
+ *                plain sine's RMS up to +-60 %, at most +6 dB beyond). Right of 0 the up half is the short, tall one,
+ *                left the down half. The alias rule (xen_skew_at) lowers it on high partials, and their make-up
  * DICE (HOME page 3) is an action, not a stored value: one detent right (ROLL) is a new random sound, one left
  * (NUDGE) changes the current one a little (xen_dice_req). The sound it made is in the values, so SAVE keeps it.
  *
@@ -239,8 +239,10 @@ static void xen_note_on(track_t *t, voice_t *v)
  * the down half 2^31 .. 2^32) is (ph >> 16) k_h + b_h, a 16-bit phase times the half's reciprocal (32-bit products
  * only, as FORMANT's glottal pulse), and its level is the partial's times a_h. Inside a half w steps by wi_h as ph by
  * inc, so a sample costs the plain sine's and a test of w's top bit; where w leaves its half, w, its step and the
- * half's level start again from ph itself, so the steps' rounding never adds up. A half under 2 samples (a partial
- * bent far up past the alias rule): the plain sine */
+ * half's level start again from ph itself, so the steps' rounding never adds up. a_h carries the make-up gain
+ * (XEN_SKEW_AS / AL: the RMS the skew took, up to +6 dB), so it costs nothing a sample; a_h < 2^16 keeps g a_h and
+ * sine x level in 32 bits. A half under 2 samples (a partial bent far up past the alias rule): the plain sine, no
+ * make-up */
 static uint32_t xen_skew_block(int32_t *acc, uint32_t n, uint32_t ph, uint32_t inc, int32_t sk, int32_t g, int32_t tgt)
 {
     uint32_t s = (uint32_t)(sk < 0 ? -sk : sk), d1, k[2], b[2], wi[2], h, i;
@@ -255,14 +257,14 @@ static uint32_t xen_skew_block(int32_t *acc, uint32_t n, uint32_t ph, uint32_t i
         d1 = XEN_SKEW_D16[s];
         k[0] = XEN_SKEW_KS[s];
         k[1] = XEN_SKEW_KL[s];
-        a[0] = 32768;
+        a[0] = XEN_SKEW_AS[s];
         a[1] = XEN_SKEW_AL[s];
     } else {                                                        /* the down half */
         d1 = 65536u - XEN_SKEW_D16[s];
         k[0] = XEN_SKEW_KL[s];
         k[1] = XEN_SKEW_KS[s];
         a[0] = XEN_SKEW_AL[s];
-        a[1] = 32768;
+        a[1] = XEN_SKEW_AS[s];
     }
     b[0] = 0;
     b[1] = 0x80000000u - d1 * k[1];                                 /* (mod 2^32: 2^31 + (ph16 - d1) k) */

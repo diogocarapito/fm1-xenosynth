@@ -193,7 +193,7 @@ The voice cap is set by measurement on the FM-1, not by guess:
 | `P_E4` spectral tilt (page 2) | 0 to 80 | *p* = 0.05 × value (0.00 to 4.00), default 20 (1/n) |
 | `P_E5` ALT (page 2) | −45 to 45 | every second partial moved by value / 50 of a step: *m*ₙ = *n* − value / 50 for an even *n*; shown 2 × value % |
 | `P_E6` LOCK (page 2) | 0, 1 | *S* follows *R* |
-| `P_E7` SKEW (page 2) | −45 to 45 | each cycle two half-sines, the short one (1 − value / 50) / 2 of it; shown 2 × value % |
+| `P_E7` SKEW (page 2) | −45 to 45 | each cycle two half-sines, the short one (1 − value / 50) / 2 of it, with make-up gain (the sine's RMS, at most +6 dB); shown 2 × value % |
 
 DICE (page 3) stores nothing: it is an action on the values above (2026-12-23).
 
@@ -332,9 +332,10 @@ Each milestone ends in something you can play in the virtual FM-1; only the four
 - **SCL button.** Confirmed (Dec 22, 2026): “Sel” in the original brief meant SCL; SCL and EDIT were disabled. Reversed (Dec 23, 2026): SCL and EDIT work as in Felucca again.
 - **Page 2 and page 3 (Dec 23, 2026).** DICE moves to a new HOME page 3. Page 2 becomes TILT, LOCK, **ALT** (knob 3) and **SKEW** (knob 4), both bipolar with 0 the sound as before:
   - **ALT**: the gaps between successive partials alternate short-long-short-long; turning further widens the difference; one side of 0 short-long (right), the other long-short. The fundamental stays, and each pair of gaps is two plain steps, so *S*'s stretch is kept. Other kinds of asymmetry may come to this knob later.
-  - **SKEW**: each sine cycle becomes two half-sines of different lengths, the shorter one higher (a longer up and shorter down, or the reverse): the same short-long idea inside one cycle. Right of 0 the up half is the short one. The taller half keeps the partial's level and the cycle has no DC, so the sound gets quieter rather than clipping; high partials are skewed less, so that the harmonics it adds do not alias.
+  - **SKEW**: each sine cycle becomes two half-sines of different lengths, the shorter one higher (a longer up and shorter down, or the reverse): the same short-long idea inside one cycle. Right of 0 the up half is the short one. The cycle has no DC; at first the taller half kept the partial's level, so the sound got quieter (make-up gain since Dec 24, below); high partials are skewed less, so that the harmonics it adds do not alias.
   - **Storage**: ALT and SKEW take `P_E5` (unused) and `P_E7` (DICE's, always 0 at rest); DICE becomes an action with no stored value, so sounds saved before load with ALT and SKEW at 0.
   - The dissonance curve and OVERTONES include ALT (the moved partials); they model the 16 partials as sines, so SKEW's harmonics show only on SPECTRUM and SPECTROGRAM.
+- **SKEW's make-up gain (Dec 24, 2026).** SKEW no longer makes the sound quieter: each skewed partial gets back the RMS the skew took (a skewed cycle has *d* / (1 − *d*) of the sine's power, *d* the short half), so its loudness is the plain sine's (within 0.1 dB) up to ±60 %. Beyond that the gain stays at **+6 dB**: at ±90 % a partial is 6.8 dB quieter (13 dB before). The cap is where a level times the gain still fits the engine's 32-bit products and a voice's sum stays under twice its plain peak, the most `voice_amp` takes; more would also mostly go to the master limiter, which already pulls a loud 8-note chord down 6 dB and works harder on SKEW's peakier wave (ORGAN 31, 8 notes, ±60 %: 8.4 dB). The gain follows the skew each partial actually gets, so the high partials the alias rule keeps plain get none. It is in the two half-sines' levels, so it costs nothing a sample; SKEW 0 is unchanged bit for bit.
 
 ## Sources
 

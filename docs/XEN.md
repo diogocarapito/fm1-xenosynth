@@ -97,11 +97,28 @@ half takes the rest at *d* / (1 − *d*) of its height, so a cycle has no DC.
 - **Direction**: right of 0 the up half is the short, tall one; left of 0 the
   down half. 0 is the plain sine, bit for bit (the voices take the plain path;
   `tests/golden.txt` unchanged).
-- **Loudness**: the taller half peaks at the partial's own level, so a voice is
-  never louder than its plain sines and never clips; a skewed partial is
+- **Loudness: make-up gain** (2026-12-24). A skewed cycle has *d* / (1 − *d*)
+  of the sine's power (*d* the short half), so on its own SKEW made a partial
   quieter (RMS −1.8 dB at ±20 %, −3.7 dB at ±40 %, −6 dB at ±60 %, −13 dB at
-  ±90 %), and its fundamental component lower still, as its energy moves into
-  harmonics. The spectral normalisation (the 16 levels sum to 1) is unchanged.
+  ±90 %). Each skewed partial is now raised by √((1 − *d*) / *d*), at most
+  +6 dB: its RMS is the plain sine's (within 0.1 dB, `xen_test`) up to ±60 %,
+  and at ±90 % it is 6.8 dB under it. The gain goes by the skew the partial
+  actually gets (the alias rule's, below), so the high partials that stay
+  sines get none. It is in the two halves' levels (`XEN_SKEW_AS / AL`), so it
+  costs nothing a sample. Headroom: the taller half now peaks up to 2 × the
+  plain sine's peak; a voice's sum stays under 2^16 (into `voice_amp`, the
+  most its Q15 product takes; `xen_test` checks the bound over every TILT), and
+  g × a_h and sine × level in `xen_skew_block` stay in 32 bits. Why not more:
+  that bound, and the master limiter (`fx.c master_out`, the one the mix
+  already has), which takes back what a peakier wave gains. Measured (host,
+  MASTER at the top, notes held 1 s): ORGAN 31, one note, RMS −16.4 dBFS at
+  SKEW 0, −16.1 / −17.2 / −16.8 at ±20 / 40 / 60 % (before: −17.8 / −20.7 /
+  −22.7), −22.5 at ±90 % (−28.3); 8 notes, the limiter at −5.9 dB on average
+  at SKEW 0 and −8.4 dB at ±60 %, so the chord comes out 1.3 dB under its
+  plain sound (2 dB before) and the limiter does not pump more than at 0 (its
+  swing, 3 dB, is the same). GLASS 7 (quieter, no limiting): −19.1 dBFS at 0,
+  −19.2 .. −18.6 up to ±60 %. The spectral normalisation (the 16 levels sum to
+  1) is unchanged.
 - **Aliasing**: a skewed sine's harmonics fall as 1/h² (its slope breaks where
   the halves meet), and there are more of them the shorter the short half. The
   short half always lasts at least 6 samples (a half-sine of at most FS / 12,
@@ -435,6 +452,7 @@ EDO by one now and then. DICE never changes LOCK.
     partial n:    f_n = f · m_n^log2(S),  m_n = n − ALT / 50 for an even n, else n
     level:        a_n(t) = n^−p · e^−k(n−1)t,  the 16 starting levels normalised to sum to 1
     cycle:        two half-sines, the short one (1 − SKEW / 50) / 2 of it (SKEW 0: a sine)
+    make-up:      a skewed partial × min(√((1 − d) / d), 1.995) (+6 dB), d = (1 − |SKEW| / 50) / 2
 
 The keys play steps from C4 + ROOT; OCT UP / DOWN move by one period (N steps).
 MIDI notes in are steps too (note 60 = C4, each note one step).
@@ -501,8 +519,8 @@ checks every XEN value it shows against the firmware's `param_format` (`tests/de
 ## Still to do
 
 - Milestone 5: decay shapes; more kinds of asymmetry for ALT (`xen_index_log2`).
-- By ear and on the hardware: SKEW's alias rule (6 samples) and its loudness
-  rule (the taller half at the partial's level), ALT's useful range; SKEW's
+- By ear and on the hardware: SKEW's alias rule (6 samples) and its make-up
+  gain (the plain RMS, +6 dB at most), ALT's useful range; SKEW's
   cost on the FM-1 (host: up to +35 % a voice with every partial skewed).
 - On the hardware: `XEN_VCOST` (280) is scaled from host instruction counts
   against the other engines. Measure 8 voices × 16 partials on the FM-1.
