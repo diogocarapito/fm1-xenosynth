@@ -1252,8 +1252,12 @@ static void persist_boot(void)                    /* before settings_init / pane
     }
     {
         int n = st_load(OBJ_SETTINGS, &p, sizeof p);
-        if (settings_import(&p, n))
+        if (settings_import(&p, n)) {
             persist_saved = p;
+#if FELUCCA_XENOSYNTH
+            persist_pending = xs_adopted;          /* XENO on another firmware's settings: saved (settings_persist.c) */
+#endif
+        }
     }
     {   /* projects: fill empty RAM slots from flash, so the slot list is right after power-on */
         uint32_t i;

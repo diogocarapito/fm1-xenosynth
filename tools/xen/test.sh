@@ -51,6 +51,10 @@ $CC -O1 -w "-DFELUCCA_ID=\"FM-1_47186\"" "-DWANT_PLAIN=\"FM-1_471\"" -o "$OUT/xe
 run "identity: the firmware answers FM-1_471 (M-UPGRADE), FM-1_47186 to the full query" "$OUT/xen_identity_test"
 $CC -O1 -w -DFELUCCA_LOADER "-DFELUCCA_ID=\"ota-FM-1_900\"" -o "$OUT/xen_identity_ldr" tests/xen_identity_test.c
 run "identity: the update loader answers ota-FM-1_900 (hosts find ota-FM-1)" "$OUT/xen_identity_ldr"
+$CC -O1 -w -Ibuild/gen -DFELUCCA_XENOSYNTH=1 -o "$OUT/settings_test" tests/settings_test.c
+run "settings: XENO once on settings another firmware (Felucca, an older Xenosynth) saved, the user's palette kept after" "$OUT/settings_test"
+$CC -O1 -w -Ibuild/gen -DFELUCCA_XENOSYNTH=0 -o "$OUT/settings_test_felucca" tests/settings_test.c
+run "settings with FELUCCA_XENOSYNTH=0: the palette as saved, Xenosynth's mark kept" "$OUT/settings_test_felucca"
 # The UI renders (tests/ui_render.c): every screen in every palette, the XEN HOME graph's included, the layout lint
 mkdir -p "$OUT/ui_new/ppm"
 $CC -O1 -w "-DFELUCCA_VERSION=\"XEN\"" $I -Itests -o "$OUT/ui_render" tests/ui_render.c -lm

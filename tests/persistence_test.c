@@ -422,6 +422,55 @@ static int autosave_test(void)
     return bad;
 }
 
+#if FELUCCA_XENOSYNTH
+/* FM-1 Xenosynth (settings_persist.c xs_palette_adopt): a FM-1 updated from Felucca boots in XENO, once, and saves that; a
+ * palette chosen afterwards is kept across power-ons */
+static void xeno_power_on(void)                   /* persist_boot's settings (the rest scans XIP flash), settings_init */
+{
+    persist_t p;
+    memset(&settings, 0, sizeof settings);
+    memset(&favorites, 0, sizeof favorites);
+    memset(&persist_saved, 0, sizeof persist_saved);
+    persist_pending = 0;
+    if (settings_import(&p, st_load(OBJ_SETTINGS, &p, sizeof p))) {
+        persist_saved = p;
+        persist_pending = xs_adopted;
+    }
+    settings_init();
+}
+static int xeno_boot_test(void)
+{
+    persist_t p;
+    int bad = 0, ok;
+    uint32_t e;
+    reset();
+    settings.palette = UI_GREY_INDEX;
+    settings_export(&p);
+    p.favorites.factory[13][30] = 0;                  /* Felucca's record: GREY, no mark */
+    ok = st_save(OBJ_SETTINGS, &p, sizeof p) == 0;
+    xeno_power_on();
+    bad += check("Xenosynth: Felucca's GREY settings boot in XENO, a save queued",
+                 ok && settings.palette == UI_XENO_INDEX && persist_pending == 1u);
+    e = erases;
+    settings_poll();
+    bad += check("... written at the first poll, with Xenosynth's mark", !persist_pending && erases > e &&
+                 st_load(OBJ_SETTINGS, &p, sizeof p) == (int)sizeof p && p.palette == palette_to_stored(UI_XENO_INDEX) &&
+                 p.favorites.factory[13][30] == (XS_MARK_TAG | UI_XENO_INDEX));
+    xeno_power_on();
+    e = erases;
+    settings_poll();
+    bad += check("... the next power-on: XENO, nothing written", settings.palette == UI_XENO_INDEX && !persist_pending && erases == e);
+    settings.palette = UI_GREY_INDEX;
+    settings_save();
+    xeno_power_on();
+    e = erases;
+    settings_poll();
+    bad += check("GREY chosen in Xenosynth: GREY after a power-on, nothing written",
+                 settings.palette == UI_GREY_INDEX && !persist_pending && erases == e);
+    return bad;
+}
+#endif
+
 int main(void)
 {
     int bad = 0, ok;
@@ -723,6 +772,9 @@ int main(void)
     settings_save();
     bad += check("PLAY consumed before the settings snapshot defers the write",
                   irq_races == 3u && song.playing && !transport_req && persist_pending && erases == before);
+#if FELUCCA_XENOSYNTH
+    bad += xeno_boot_test();
+#endif
     bad += mig_test();
     bad += autosave_test();
     printf("%s\n", bad ? "PERSISTENCE TEST FAILED" : "persistence test passed");

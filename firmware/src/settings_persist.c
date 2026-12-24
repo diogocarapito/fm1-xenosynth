@@ -18,6 +18,10 @@
  * firmware keeps the bytes as saved and shows the built-in palette in persist_t.palette.
  * [15][14..23]: the FX layer's key map (1.2, ui_layer.c fx_keys: 16 white keys x 5 bits, perform.c perf_map_of; 0 = the
  * key's default, an unknown code too: kept as saved, a later firmware's effect survives a round trip here).
+ * FM-1 Xenosynth (FELUCCA_XENOSYNTH): favorites.factory[13][30], a byte of SLICE's row no preset reaches (SLICE has 2;
+ * XEN's favourites are [13][31]), holds 0xA0 + the palette Xenosynth saved last (xs_mark). Any other value (0: written by
+ * Felucca, another firmware or a Xenosynth before the mark) reads as not Xenosynth's: XENO once (xs_palette_adopt).
+ * Felucca keeps the byte as saved, as it keeps every favourite byte.
  * MENU's flags (ui.c PREF_*) are append-only bits whose 0 is the default: BPM LOCK (16) is clear in every older setting
  * = unlocked, LARGE (32) = OFF, RESTORE LAST OFF (128, 1.2) = ON, read as saved (nothing to migrate, so importing twice changes nothing). */
 typedef struct {
@@ -27,6 +31,37 @@ typedef struct {
     struct { uint8_t factory[16][32]; uint32_t user, filter; } favorites;
 } persist_t;
 #define PERSIST_MAGIC 0x50455234u
+
+#if FELUCCA_XENOSYNTH
+/* FM-1 Xenosynth: its palette, XENO, on settings another firmware saved. An update keeps the settings, so a FM-1 that ran
+ * Felucca would keep GREY (or what it chose there) and never show the Xenosynth's colours. The first import of settings
+ * without the mark (header above) switches to XENO, once: CUSTOM's colours stay stored but not in use (MENU > DISPLAY >
+ * COLOR still offers them), and the mark, written with every save from then on, says the palette is the user's choice,
+ * kept across power cycles and updates. A mark of XENO under a stored GREY is XENO again: Felucca, which has no XENO,
+ * reads it as GREY and saves that with any setting it changes (Xenosynth's own GREY saves the mark of GREY). Another
+ * palette chosen under Felucca is kept. xs_adopted: the switch was made, so persist_boot saves it (deferred, as every
+ * save) */
+#define xs_mark (favorites.factory[13][30])
+#define XS_MARK_TAG 0xA0u
+static uint8_t xs_adopted;
+/* the palette the mark names; NPALETTES = no mark */
+static uint32_t xs_mark_palette(uint32_t b)
+{
+    return (b & 0xE0u) == XS_MARK_TAG && (b & 0x1Fu) < NPALETTES ? b & 0x1Fu : NPALETTES;
+}
+static void xs_palette_adopt(void)
+{
+    uint32_t m = xs_mark_palette(xs_mark);
+    xs_adopted = 0;
+    if (m == NPALETTES)
+        ui_cpal_flags &= (uint8_t)~CPAL_ACTIVE;
+    else if (m != UI_XENO_INDEX || settings.palette != UI_GREY_INDEX)
+        return;
+    settings.palette = UI_XENO_INDEX;
+    xs_mark = (uint8_t)(XS_MARK_TAG | UI_XENO_INDEX);
+    xs_adopted = 1;
+}
+#endif
 
 /* Normalize in place; 1 = current, 2 = migrated, 0 = invalid. */
 static int settings_import(persist_t *p, int n)
@@ -94,6 +129,9 @@ static int settings_import(persist_t *p, int n)
     }
 #endif
 #endif
+#if FELUCCA_XENOSYNTH
+    xs_palette_adopt();                            /* (after favorites: the mark, CUSTOM's flags) */
+#endif
     if (p->panel.magic == PANEL_MAGIC) panel = p->panel;
     return current ? 1 : 2;
 }
@@ -108,6 +146,9 @@ static void settings_export(persist_t *p)
     p->zoom = settings.zoom = leds_to_stored(settings.zoom, settings_leds);
     p->panel = panel;
     p->bold = hold_to_stored(p->bold, settings_hold);
+#if FELUCCA_XENOSYNTH
+    xs_mark = (uint8_t)(XS_MARK_TAG | settings.palette % NPALETTES);
+#endif
 #ifdef FELUCCA_FAVORITES
     memcpy(&p->favorites, &favorites, sizeof favorites);
 #endif
