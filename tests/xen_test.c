@@ -10,6 +10,7 @@
  *   keys    one key one step, OCT UP / DOWN one period
  *   alt     ALT's alternating gaps: every partial's pitch against C4 x R ^ (steps / EDO) x m ^ log2(S), m = n - alt / 50
  *           for an even n, within 0.5 cent; the gaps short-long right of 0, long-short left, the partials in order
+ *   sine    xen_sine (the slope from a table) is sine_i, bit for bit
  *   skew    SKEW's cycles, one partial alone: the up half's share of the cycle, no DC, the halves' peaks d / (1 - d);
  *           the make-up gain (the plain sine's RMS within 1 dB up to +-60 %, +6 dB at most, the peak under 2 x the
  *           sine's, a voice's sum under 2^16); 0 the plain sine (the fast path); the alias rule on high partials
@@ -516,6 +517,23 @@ static void test_skew(void)
     }
 }
 
+/* xen_sine (the slope from XEN_SINE_D) is sine_i exactly: the table against SINE, then every 2^12th phase and their
+ * neighbours (each table point, the interpolation's ends) */
+static void test_sine(void)
+{
+    uint32_t i, bad = 0;
+    for (i = 0; i < 1024u; i++)
+        bad += XEN_SINE_D[i] != SINE[(i + 1u) & 1023u] - SINE[i];
+    CHECK(!bad, "sine: %u of XEN_SINE_D's 1024 slopes differ from SINE's (tools/gen_xen_tables.py)", bad);
+    for (i = 0; i < (1u << 20); i++) {
+        uint32_t ph = i << 12;
+        bad += xen_sine(ph) != sine_i(ph) || xen_sine(ph + 4095u) != sine_i(ph + 4095u) ||
+               xen_sine(ph * 2654435761u) != sine_i(ph * 2654435761u);
+    }
+    CHECK(!bad, "sine: xen_sine differs from sine_i at %u phases", bad);
+    printf("xen_test: sine: xen_sine = sine_i at 3 x 2^20 phases, XEN_SINE_D = SINE's slopes\n");
+}
+
 static void test_keys(void)
 {
     track_t *t = &trk[0];
@@ -726,6 +744,7 @@ int main(int argc, char **argv)
     test_levels();
     test_decay();
     test_alt();
+    test_sine();
     test_skew();
     test_keys();
     test_dice();

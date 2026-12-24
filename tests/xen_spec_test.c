@@ -8,7 +8,7 @@
  *             of the log axis; a 1024-point DFT of the same (the analysis before 2048) has none, under 3 dB
  *   loud      full-scale noise, DC and a square wave: no overflow (the same bins within 1 dB); DC taken off (20000 under
  *             a 1 kHz tone: bin 0 50 dB down; what stays is the tone's own part cycle in the mean)
- *   silence   every bin and column at the floor
+ *   silence   every bin and column at the floor (xs_begin skips the FFT; the FFT of zeros gives the same)
  *   columns   a sine lands in its column of the log axis (30 Hz .. 16 kHz), +-1, or within 1/4 bin (the low end, where a
  *             bin spans up to 25 columns)
  *   halves    xs_begin then xs_end (the UI's two frames) the same as xs_analyze; xs_end with nothing begun does nothing
@@ -232,6 +232,12 @@ int main(void)
     for (j = 0; j < (uint32_t)XS_W; j++)
         i += xs_col_db((int)j) != XS_DB_FLOOR;
     CHECK(i == 0, "silence: %u bins or columns above the floor", i);
+    xs_load(sig, 0);                                /* (the FFT xs_begin skips on a ring of zeros: the same floor) */
+    xs_stages(1u, XS_BITS);
+    xs_split();
+    for (k = 0, i = 0; k < XS_NB; k++)
+        i += xs_bin_db(k) != XS_DB_FLOOR;
+    CHECK(i == 0, "silence: the FFT of zeros has %u bins above the floor (xs_begin's shortcut would differ)", i);
 
     /* columns: the log axis */
     {

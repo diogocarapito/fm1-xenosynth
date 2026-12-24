@@ -204,10 +204,11 @@ static void graph_xv_spectrogram(const xv_lay_t *L)
     if (rows > XS_ROWS)
         rows = XS_ROWS;
     for (r = 0; r < rows; r++) {                         /* a row: its runs of one level */
+        const uint8_t *h = xs_hist_row(r);
         int32_t y = L->top + 2 * r;
         for (x = 0; x < XS_W;) {
-            int l = xs_hist_level(r, x), e = x + 1;
-            while (e < XS_W && xs_hist_level(r, e) == l)
+            int l = XS_HIST_LEVEL(h, x), e = x + 1;
+            while (e < XS_W && XS_HIST_LEVEL(h, e) == l)
                 e++;
             if (l)
                 cv_rect(XV_X0 + x, y, e - x, 2, ramp[l]);

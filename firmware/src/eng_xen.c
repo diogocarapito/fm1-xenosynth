@@ -234,6 +234,15 @@ static void xen_note_on(track_t *t, voice_t *v)
     xen_setup(t, v, &xen_of(t)->v[v - t->v], 1);
 }
 
+/* sine_i (Felucca-Engines' dsp.c: SINE linearly interpolated), the same value for every phase, with the slope from a
+ * table (XEN_SINE_D) instead of a second read and a subtraction: 6 instructions instead of 9 on the host. XEN's
+ * partials are most of its cost (16 a voice), so this is where it counts; xen_test checks the two agree */
+static inline int32_t xen_sine(uint32_t ph)
+{
+    uint32_t i = ph >> 22;
+    return SINE[i] + ((XEN_SINE_D[i] * (int32_t)((ph >> 7) & 0x7FFFu)) >> 15);
+}
+
 /* SKEW on one partial for a block of n samples: acc += its cycles, from phase ph (step inc) and level g to tgt; returns
  * the phase after. The cycle's halves are half-sines over their own lengths: half h's own phase w (the up half 0 .. 2^31,
  * the down half 2^31 .. 2^32) is (ph >> 16) k_h + b_h, a 16-bit phase times the half's reciprocal (32-bit products
@@ -250,7 +259,7 @@ static uint32_t xen_skew_block(int32_t *acc, uint32_t n, uint32_t ph, uint32_t i
     if (inc > (uint32_t)XEN_SKEW_D16[s] << 15) {
         int32_t d = (tgt - g) >> CTL_LOG2;
         for (i = 0; i < n; i++, ph += inc, g += d)
-            acc[i] += (sine_i(ph) * g) >> 15;
+            acc[i] += (xen_sine(ph) * g) >> 15;
         return ph;
     }
     if (sk > 0) {                                                   /* the up half the short, tall one */
@@ -283,7 +292,7 @@ static uint32_t xen_skew_block(int32_t *acc, uint32_t n, uint32_t ph, uint32_t i
         gg = g0[h] + (int32_t)i * dg[h];
         dgg = dg[h];
         do {
-            acc[i++] += (sine_i(w) * gg) >> 15;
+            acc[i++] += (xen_sine(w) * gg) >> 15;
             w += step;
             gg += dgg;
         } while (i < n && !((w ^ top) >> 31));
@@ -291,16 +300,34 @@ static uint32_t xen_skew_block(int32_t *acc, uint32_t n, uint32_t ph, uint32_t i
     return ph + n * inc;
 }
 
+/* the plain sines of a block, two partials a pass over it: acc is read and written once for both, which saves a load,
+ * a store and the loop's count on each partial's sample (the sum is the same, an integer one in another order) */
+static void xen_sines2(int32_t *acc, uint32_t n, uint32_t *ph, const uint32_t *inc, const int32_t *g, const int32_t *dg)
+{
+    uint32_t i, pa = ph[0], pb = ph[1], ia = inc[0], ib = inc[1];
+    int32_t ga = g[0], gb = g[1], da = dg[0], db = dg[1];
+    for (i = 0; i < n; i++) {
+        acc[i] += ((xen_sine(pa) * ga) >> 15) + ((xen_sine(pb) * gb) >> 15);
+        pa += ia;
+        pb += ib;
+        ga += da;
+        gb += db;
+    }
+    ph[0] = pa;
+    ph[1] = pb;
+}
+
 static void xen_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     xen_v_t *x = &xen_of(t)->v[v - t->v];
-    int32_t acc[CTL], dp = m->pitch16 - v->pitch16, fine = m->fine;
-    uint32_t i, k;
+    int32_t acc[CTL], dp = m->pitch16 - v->pitch16, fine = m->fine, pg[XEN_NP], pdg[XEN_NP];
+    uint32_t i, k, np = 0, pinc[XEN_NP], pph[XEN_NP];
+    uint8_t pk[XEN_NP];                                             /* the plain sines that sound this block */
     for (i = 0; i < n; i++)
         acc[i] = 0;
     for (k = 0; k < XEN_NP; k++) {
-        int32_t p = x->p16[k] + dp, tgt, g, dg;
-        uint32_t inc, ph;
+        int32_t p = x->p16[k] + dp, tgt, g;
+        uint32_t inc;
         if (x->dexp[k] < (15u << 24))
             x->dexp[k] += x->dstep[k];
         tgt = k >= x->n || p >= 2047 || p < 0 ? 0 : xen_gain(x->tx[k] + (x->dexp[k] >> 8), x->norm);
@@ -312,20 +339,31 @@ static void xen_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         p = clamp(p, 0, 2047);
         inc = pitch_inc((uint32_t)p);
         inc += (uint32_t)((int32_t)(inc >> 12) * (x->fine[k] + fine));
-        dg = (tgt - g) >> CTL_LOG2;
-        ph = x->ph[k];
-        if (!x->sk[k]) {
-            for (i = 0; i < n; i++) {
-                acc[i] += (sine_i(ph) * g) >> 15;
-                ph += inc;
-                g += dg;
-            }
+        if (!x->sk[k]) {                                            /* (below, two at a time) */
+            pk[np] = (uint8_t)k;
+            pph[np] = x->ph[k];
+            pinc[np] = inc;
+            pg[np] = g;
+            pdg[np++] = (tgt - g) >> CTL_LOG2;
         } else {
-            ph = xen_skew_block(acc, n, ph, inc, x->sk[k], g, tgt);
+            x->ph[k] = xen_skew_block(acc, n, x->ph[k], inc, x->sk[k], g, tgt);
         }
-        x->ph[k] = ph;
         x->g[k] = (int16_t)tgt;
     }
+    for (k = 0; k + 1u < np; k += 2u)
+        xen_sines2(acc, n, &pph[k], &pinc[k], &pg[k], &pdg[k]);
+    if (k < np) {                                                   /* (an odd one) */
+        uint32_t ph = pph[k], inc = pinc[k];
+        int32_t g = pg[k], dg = pdg[k];
+        for (i = 0; i < n; i++) {
+            acc[i] += (xen_sine(ph) * g) >> 15;
+            ph += inc;
+            g += dg;
+        }
+        pph[k] = ph;
+    }
+    for (k = 0; k < np; k++)
+        x->ph[pk[k]] = pph[k];
     for (i = 0; i < n; i++)
         out[i] += voice_amp(acc[i], m, i);
 }

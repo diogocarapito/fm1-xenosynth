@@ -139,10 +139,11 @@ half takes the rest at *d* / (1 − *d*) of its height, so a cycle has no DC.
   −60 dB of the ideal shape (−72 dB at ±40 %, −60 dB at ±90 %), the duty within 0.002 of the
   cycle, no DC (`xen_test`).
 - **Cost** (host, `cc -O2`, instructions per voice-sample, 8 notes held, the
-  idle mix taken off): ORGAN 31 330 → 446 with all 16 partials skewed (notes
-  36..59; 411 for 60..83, where the alias rule leaves the top partials plain);
-  HARMONIC 12 130 → 162. SKEW at 0: unchanged (330 / 130). ALT costs nothing
-  per sample (it is worked out with the pitches).
+  idle mix taken off): ORGAN 31 260 → 400 with all 16 partials skewed (notes
+  36..59; 359 for 60..83, where the alias rule leaves the top partials plain);
+  HARMONIC 12 108 → 149. SKEW at 0: unchanged (260 / 108; 330 / 130 before
+  2026-12-24's `xen_sine` and paired partials, below). The make-up gain costs
+  nothing a sample; ALT nothing either (it is worked out with the pitches).
 - **The graphs do not show it**: DISSONANCE and OVERTONES model the 16
   partials as sines (their pitches and starting levels), so SKEW's harmonics
   and the lower fundamentals of skewed partials are not in them. SPECTRUM and
@@ -299,6 +300,8 @@ TRACKS on, HOME keeps Felucca's HOME, MIXER, CLOCK round (no view to step).
     comparisons in the redraw; 6 B of `.bss`.
 - **Redraws**: only when a level, a peak, the range, a row or the held notes move;
   in silence the views settle and stop redrawing.
+- **Silence**: a capture ring of zeros skips the FFT (its bins are the
+  floor the FFT of zeros gives), so a view at rest costs its columns only.
 - **Cost**: ~21 µs and ~340 000 instructions an analysis on an Apple
   M-series host (`xen_spec_test`: `xs_begin` ~195 000, `xs_end` ~145 000), an
   estimated 1.1–2.8 ms on the FM-1's 360 MHz core (1.2–3 cycles a host
@@ -507,6 +510,65 @@ user presets store the engine number, so keep that choice fixed. The layout
 changed in Milestone 1: clear the emulator's saved data once if it holds XEN
 sounds saved before.
 
+## The virtual FM-1: key latency and CPU (2026-12-24)
+
+"The web has a delay on playing the note": measured, not guessed.
+
+- **The path.** The page sends each key change to the AudioWorklet
+  (`web/emu/worklet.js`), which runs the whole firmware: each 128-frame render
+  quantum advances the device's clock, the audio ISR renders the I2S halves
+  due, the main loop runs every 15 ms of device time and `ui_input` every
+  millisecond between, as on the FM-1. A key goes in at the next quantum, the
+  firmware takes it within a device millisecond and it sounds in the next half:
+  0.05 ms of device time from `web_keys` to the first sample (Node).
+- **CPU is not it.** The wasm runs the device at 0.1–1 % of real time on an
+  Apple M-series Mac (Node and headless Chrome alike): a quantum with 8 XEN
+  notes ~10–15 µs, one with a UI frame 15–35 µs by view (SPECTRUM the
+  heaviest), the worst ~0.1–0.9 ms (a JIT or GC pause), against 2.9 ms per
+  quantum. The recent views did not change that (2f282c1, before them: the same
+  figures within a few µs).
+- **The cause: the input queue.** Every change of the buttons or the keys waited
+  `HOLD_MS` (24 ms of device time) behind the one before it, so a tap within
+  one quantum still lasted a debounce. But that put the keys in single file:
+  in headless Chrome, a 3-key chord typed 8 ms apart reached the firmware 0,
+  9–17 and 20–32 ms late, and each note of a legato line (the next key 6 ms
+  after the last one let go) 12–20 ms late. Now (`InputQueue`) each key's own
+  changes are `HOLD_MS` apart (a tap still lasts 24 ms) but the keys do not
+  wait for one another, and a buttons change goes in alone and in order (EDIT
+  held, then a key: the next quantum): every chord and legato note goes in at
+  the quantum it arrives (0 ms). `emu_test.mjs` checks the queue.
+- **What is left is the browser's.** Keydown to the first sample out was
+  30–35 ms in headless Chrome, of which `outputLatency` 32 ms (and `baseLatency`
+  5.4 ms) is the audio device's; the page and the worklet add 0–3 ms. In a
+  real browser it is the system's output latency (`latencyHint: "interactive"`
+  already asks for the lowest): wired output is typically 10–30 ms, Bluetooth
+  headphones 150–250 ms.
+- **CPU, all the same** (2026-12-24, output unchanged bit for bit:
+  `tests/golden.txt`, the screenshots). Host instructions, arm64,
+  kernel-counted (the FM-1 at 360 MHz: ~1.2–3 cycles a host instruction):
+  - XEN's partials: `xen_sine` is `sine_i` with the slope from a table
+    (`XEN_SINE_D`, `tools/gen_xen_tables.py`; `xen_test` checks every phase
+    against `sine_i`), and the plain sines go two to a pass over the block
+    (`xen_sines2`: the voice's sum read and written once for both). A voice-sample:
+    ORGAN 31 330 → 260, HARMONIC 12 130 → 108, all 16 skewed 448 → 400; an
+    8-note chord's first 30 ms 2905 → 2376 a sample (the idle mix 375 in both).
+    On the FM-1 the whole mix with 8 ORGAN 31 voices is then 2.9k–7.2k
+    cycles of the 8163 a sample has (was 3.6k–8.9k: over at the slow end);
+    with SKEW on every partial 4.2k–10.6k (milestone 4 measures it).
+  - SPECTRUM and SPECTROGRAM: on a capture ring of silence (every sample 0)
+    the FFT is skipped, its bins set to the floor the FFT of zeros gives
+    (`xen_spec_test` checks both), so a view at rest costs ~75–90 k a frame
+    instead of ~220–250 k. The SPECTROGRAM's redraw reads each row once
+    (`xs_hist_row`) instead of a ring index a level: its worst frame 661 k →
+    586 k (8 notes), the average 303 k → 285 k.
+  - UI frames by view, 8 notes held (average / worst): DISSONANCE 25 k / 54 k,
+    OVERTONES 59 k / 196 k, SCOPE 66 k / 141 k, SPECTRUM 325 k / 526 k,
+    SPECTROGRAM 285 k / 586 k; a knob turn's curve recompute 430 k / 536 k
+    (as before ALT). Against 2f282c1 (the 1024-point FFT): SPECTRUM 258 k /
+    548 k, SPECTROGRAM 227 k / 693 k. On the FM-1 a key pressed during a frame
+    waits for it to end: up to ~2–5 ms in the heaviest views (0.2–0.6 ms on
+    DISSONANCE), then up to 1 ms for `ui_input` and a half (2.9 ms).
+
 ## Web editor
 
 The web editor (`web/editor.html`) knows XEN as engine 14, listed after DRUM. It shows R and S as ratios
@@ -521,6 +583,7 @@ checks every XEN value it shows against the firmware's `param_format` (`tests/de
 - Milestone 5: decay shapes; more kinds of asymmetry for ALT (`xen_index_log2`).
 - By ear and on the hardware: SKEW's alias rule (6 samples) and its make-up
   gain (the plain RMS, +6 dB at most), ALT's useful range; SKEW's
-  cost on the FM-1 (host: up to +35 % a voice with every partial skewed).
+  cost on the FM-1 (host: up to +54 % a voice with every partial skewed,
+  ORGAN 31 260 → 400; `XEN_VCOST` does not count it).
 - On the hardware: `XEN_VCOST` (280) is scaled from host instruction counts
   against the other engines. Measure 8 voices × 16 partials on the FM-1.

@@ -8,10 +8,11 @@
 // starts the sequencer (PLAY's green LED), a user preset saved from the panel (SAVE, OCT+, OCT+) reaches the flash,
 // and the flash sectors kept as the page keeps them bring it back in a fresh instance; the same gestures twice
 // give the same audio (deterministic), with NATIVE.f32 (web/emu/native_check.c) the native build's, bit for bit.
+// The page's input queue (worklet.js InputQueue): each key's changes HOLD_MS apart, the keys independent, buttons in order.
 // Then the cost: 1 s of a heavy song (FM6, PHYS, GRAIN chords, DRUM) against real time (BENCH_MAX, default 0.5:
 // fails above half of real time on this machine).
 import fs from "fs";
-import { storeSectors, restoreSectors, midiKnob, KNOB_CC, MASTER_CC } from "./worklet.js";
+import { storeSectors, restoreSectors, midiKnob, KNOB_CC, MASTER_CC, InputQueue, HOLD_MS } from "./worklet.js";
 
 const wasmPath = process.argv[2] || "build/emu/felucca.wasm", nativePath = process.argv[3];
 const bytes = fs.readFileSync(wasmPath);
@@ -136,6 +137,33 @@ const c = await device(null);
 c.render(600);
 check("a fresh instance with the kept sectors has it; one without does not",
       b.ex.web_test_user_preset(0) === 1 && c.ex.web_test_user_preset(0) === 0);
+
+// ---- the page's buttons and keys into the firmware (worklet.js InputQueue): each key's changes HOLD_MS apart, the keys
+// independent of one another, a buttons change alone and in order
+{
+  const run = (msgs, times) => {                     // msgs: [t, message]; the queue read at each of times
+    const q = new InputQueue(), out = [];
+    for (const t of times) {
+      for (const [mt, m] of msgs) if (mt <= t && !m.in) { m.in = 1; q.push(m); }
+      const a = q.take(t);
+      if (a) out.push([t, a.buttons !== undefined ? "b" + a.buttons : "k" + a.keys]);
+    }
+    return out.map(([t, a]) => `${t}:${a}`).join(" ");
+  };
+  const K = (...b) => ({ type: "keys", mask: b.reduce((m, x) => m | 1 << x, 0) }), Bn = (m) => ({ type: "buttons", mask: m });
+  const T = Array.from({ length: 40 }, (_, i) => i * 3);   // a render quantum ~3 ms
+  check("input: a chord typed 8 ms apart goes in as it comes (no HOLD_MS between keys)",
+        run([[0, K(7)], [8, K(7, 11)], [16, K(7, 11, 14)]], T) === "0:k128 9:k2176 18:k18560");
+  check(`input: a tap within one quantum still lasts HOLD_MS (${HOLD_MS} ms)`,
+        run([[0, K(7)], [1, K()]], T) === "0:k128 24:k0");
+  check("input: a key tapped does not hold the next key back; its release waits for its own HOLD_MS",
+        run([[0, K(7)], [0, K()], [0, K(11)]], T) === "0:k2176 24:k2048");
+  check("input: a buttons change goes in alone and in order (EDIT, then a key: the next quantum)",
+        run([[0, Bn(16)], [0, K(3)]], T) === "0:b16 3:k8");
+  check("input: buttons HOLD_MS apart; a buttons change waits for the key change before it",
+        run([[0, Bn(16)], [0, Bn(0)]], T) === "0:b16 24:b0" &&
+        run([[0, K(7)], [0, K()], [0, Bn(4)]], T) === "0:k128 24:k0 27:b4");
+}
 
 // ---- the panel's knobs from a MIDI controller: the page turns them by midiKnob (worklet.js), as a drag does
 {

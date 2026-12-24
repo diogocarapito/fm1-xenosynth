@@ -174,6 +174,7 @@ Partials above the pitch table’s top (about 12.9 kHz) are left out, with the l
 | Voices per track | at least 4 (requirement), 8 (target, Felucca’s `NVOICE`) |
 | Work at 44.1 kHz, one track | 4 voices: 2.8 M partial-samples/s; 8 voices: 5.6 M |
 | Host cost (x86, callgrind) | about 230 instructions per sample per voice; Felucca’s ANALOG about 140, PHYS about 390 |
+| Host cost (arm64, kernel-counted, Dec 24, 2026) | ORGAN 31 260, HARMONIC 12 108 instructions per sample per voice (330 / 130 before `xen_sine` and paired partials); SKEW on all 16 partials 400 / 149 |
 | Device cost | not measured yet; `ENG_VCOST` for XEN is set to 280, an estimate |
 
 The voice cap is set by measurement on the FM-1, not by guess:
@@ -336,6 +337,7 @@ Each milestone ends in something you can play in the virtual FM-1; only the four
   - **Storage**: ALT and SKEW take `P_E5` (unused) and `P_E7` (DICE's, always 0 at rest); DICE becomes an action with no stored value, so sounds saved before load with ALT and SKEW at 0.
   - The dissonance curve and OVERTONES include ALT (the moved partials); they model the 16 partials as sines, so SKEW's harmonics show only on SPECTRUM and SPECTROGRAM.
 - **SKEW's make-up gain (Dec 24, 2026).** SKEW no longer makes the sound quieter: each skewed partial gets back the RMS the skew took (a skewed cycle has *d* / (1 − *d*) of the sine's power, *d* the short half), so its loudness is the plain sine's (within 0.1 dB) up to ±60 %. Beyond that the gain stays at **+6 dB**: at ±90 % a partial is 6.8 dB quieter (13 dB before). The cap is where a level times the gain still fits the engine's 32-bit products and a voice's sum stays under twice its plain peak, the most `voice_amp` takes; more would also mostly go to the master limiter, which already pulls a loud 8-note chord down 6 dB and works harder on SKEW's peakier wave (ORGAN 31, 8 notes, ±60 %: 8.4 dB). The gain follows the skew each partial actually gets, so the high partials the alias rule keeps plain get none. It is in the two half-sines' levels, so it costs nothing a sample; SKEW 0 is unchanged bit for bit.
+- **The browser's note delay (Dec 24, 2026).** Measured in headless Chrome: the emulator's CPU is 0.1–1 % of real time, so not the cause; the input queue was: every key change waited 24 ms behind the one before, so a chord's 2nd and 3rd notes came 9–32 ms late and each legato note 12–20 ms late. Each key now keeps its own 24 ms debounce and the keys no longer wait for one another (`web/emu/worklet.js` `InputQueue`); what remains is the system's output latency. The XEN render and the SPECTRUM / SPECTROGRAM got cheaper with the same output (`docs/XEN.md`, "The virtual FM-1: key latency and CPU").
 
 ## Sources
 

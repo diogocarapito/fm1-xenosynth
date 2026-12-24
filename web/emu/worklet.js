@@ -28,6 +28,60 @@ export function restoreSectors(nor, sectors) {
 
 export const HOLD_MS = 24;
 
+// The page's button and key changes on their way into the firmware. A click's down and up can arrive within one render
+// quantum, but the FM-1's contacts never close for less than its debounce, and the UI reads them once a pass: each key's
+// own changes go in HOLD_MS of the device's time apart (a tap: down for a frame and more, then up), and so do the
+// buttons'. The keys do not wait for one another: a chord's notes, a run's, a legato's next key go in as they come.
+// (Before, one queue held every change HOLD_MS behind the one before it: a chord's 2nd and 3rd notes came 24 and 48 ms
+// late, a legato's next note up to 24 ms.) A buttons change goes in alone, after every change before it and before
+// every one after it, so a combo (EDIT held, then a key) keeps its order.
+//   push(m)    a "buttons" or "keys" message of the page (the whole mask): the keys' as each key's change
+//   take(now)  at the device's time now (ms): {buttons: mask}, {keys: mask} (every key change due) or null
+export class InputQueue {
+  constructor() {
+    this.q = [];
+    this.want = 0;                                  // the keys as the page last asked for them
+    this.keys = 0;                                  // .. as the firmware has them
+    this.keyOk = new Array(32).fill(-Infinity);     // the time each key may change again
+    this.btnOk = -Infinity;
+  }
+  get length() { return this.q.length; }
+  push(m) {
+    const mask = m.mask >>> 0;
+    if (m.type === "buttons") { this.q.push({ btn: true, mask }); return; }
+    for (let d = (mask ^ this.want) >>> 0, b = 0; d; d >>>= 1, b++)
+      if (d & 1) this.q.push({ bit: b, down: (mask >>> b) & 1 });
+    this.want = mask;
+  }
+  take(now) {
+    let keys = this.keys, waiting = 0, moved = false;
+    for (let i = 0; i < this.q.length;) {
+      const e = this.q[i];
+      if (e.btn) {                                  // nothing passes a buttons change, and it goes in alone
+        if (i === 0 && !moved && now >= this.btnOk) {
+          this.q.shift();
+          this.btnOk = now + HOLD_MS;
+          return { buttons: e.mask };
+        }
+        break;
+      }
+      const bit = 2 ** e.bit;                       // (as a number: bit 31 positive)
+      if (!(waiting & bit) && now >= this.keyOk[e.bit]) {
+        keys = e.down ? (keys | bit) >>> 0 : (keys & ~bit) >>> 0;
+        this.keyOk[e.bit] = now + HOLD_MS;
+        this.q.splice(i, 1);
+        moved = true;
+      } else {
+        waiting = (waiting | bit) >>> 0;            // its later changes wait behind it
+        i++;
+      }
+    }
+    if (!moved) return null;
+    this.keys = keys;
+    return { keys };
+  }
+}
+
 // The panel's knobs from a MIDI controller (the page's Web MIDI in): CC 20..26 turn SELECT, ALGORITHM, PRESETS,
 // KNOB 1..4 (the encoder roles), a detent a step; CC 27 sets MASTER (a pot on the FM-1: absolute in every mode). The
 // firmware's CC map (midi_control.c) has none of them, so they stay here. mode, as the controller sends a turn:
@@ -63,8 +117,7 @@ if (typeof registerProcessor === "function") {
       this.period = 1 / 30;
       this.busy = 0;
       this.frames = 0;
-      this.queue = [];                                // button / key changes, each held >= HOLD_MS of device time
-      this.nextOk = 0;
+      this.queue = new InputQueue();                  // button / key changes, each key held >= HOLD_MS of device time
       this.port.onmessage = (e) => this.onMessage(e.data);
     }
 
@@ -127,17 +180,12 @@ if (typeof registerProcessor === "function") {
       if (msg.leds || msg.fb || msg.sectors || msg.load !== undefined) this.port.postMessage(msg, transfer);
     }
 
-    // A click's down and up can arrive within one render quantum, but the FM-1's contacts never close for less than
-    // its debounce, and the UI reads them once a frame: each change of the buttons or the keys stays HOLD_MS of the
-    // device's time before the next one goes in (a tap: down for a frame and more, then up).
+    // the changes due (InputQueue: each key's own HOLD_MS, the buttons' in order)
     input() {
-      const ex = this.ex, now = ex.web_now_ms();
-      while (this.queue.length && now - this.nextOk >= 0) {
-        const m = this.queue.shift();
-        if (m.type === "buttons") ex.web_buttons(m.mask >>> 0);
-        else ex.web_keys(m.mask >>> 0);
-        this.nextOk = now + HOLD_MS;
-      }
+      const ex = this.ex, a = this.queue.take(ex.web_now_ms() >>> 0);
+      if (!a) return;
+      if (a.buttons !== undefined) ex.web_buttons(a.buttons);
+      else ex.web_keys(a.keys);
     }
 
     process(inputs, outputs) {

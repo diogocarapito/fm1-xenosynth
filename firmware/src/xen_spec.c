@@ -54,7 +54,7 @@ static struct {
     uint8_t acc[XS_W];                      /* the SPECTROGRAM's row being gathered: the loudest level since the last */
     uint8_t hist[XS_ROWS][XS_W / 2];        /* .. its rows, two 4-bit levels a byte, a ring: head the newest */
     uint8_t head;
-    uint8_t pend;                           /* xs_begin done, xs_end not yet */
+    uint8_t pend;                           /* xs_begin done, xs_end not yet (2: on a ring of silence) */
     uint16_t quiet;                         /* empty rows pushed in a row */
     int16_t top;                            /* the views' top, dBFS Q4 */
     uint8_t top_wait;
@@ -286,20 +286,35 @@ static void xs_follow(void)
     xs.disp_serial += (uint32_t)moved;
 }
 
+/* the analysis in two halves. A ring of silence (every sample 0: the mix at rest, a key let go and its tails over) has
+ * every bin at the floor, as the FFT of zeros gives: that is set at once and the FFT skipped (a SPECTRUM or SPECTROGRAM
+ * at rest costs its columns, not ~340 000 instructions an analysis) */
 static void xs_begin(const int16_t *ring, uint32_t w)
 {
+    uint32_t n = 0;
+    while (n < XS_N && !ring[n])                       /* (with sound: over at the first sample or so) */
+        n++;
+    xs.pend = n < XS_N ? 1u : 2u;
+    if (n == XS_N)
+        return;
     xs_load(ring, w);
     xs_stages(1u, XS_BEGIN_STAGES);
-    xs.pend = 1;
 }
 
 static int xs_end(void)
 {
+    uint32_t k;
     if (!xs.pend)
         return 0;
+    if (xs.pend == 1u) {
+        xs_stages(XS_BEGIN_STAGES + 1u, XS_BITS);
+        xs_split();
+    } else {
+        for (k = 0; k < XS_HALF; k++)
+            xs.z[2u * k] = XS_DB_FLOOR;
+        xs.z[1] = XS_DB_FLOOR;                          /* (bin N / 2) */
+    }
     xs.pend = 0;
-    xs_stages(XS_BEGIN_STAGES + 1u, XS_BITS);
-    xs_split();
     xs_columns();
     xs_follow();
     return 1;
@@ -334,6 +349,8 @@ static int xs_peak_db(int x) { return (unsigned)x < (unsigned)XS_W ? xs.peak[x] 
 static uint32_t xs_disp_serial(void) { return xs.disp_serial; }
 static int xs_top_db(void) { return xs.top; }
 static uint32_t xs_row_serial(void) { return xs.row_serial; }
+/* (the row once, then its bytes: the SPECTROGRAM's redraw reads 47 x 224 levels, so no ring index a level) */
+static const uint8_t *xs_hist_row(int r) { return xs.hist[(xs.head + XS_ROWS - (uint32_t)r) % XS_ROWS]; }
 static int xs_hist_level(int r, int x)
 {
     uint8_t b;
