@@ -1,0 +1,10 @@
+{
+  "what": "A fork of Felucca with XEN, an additive synth of 16 sine partials in any equal division of any interval. Stretch, alternate and skew the overtones, and watch a live dissonance curve, overtones, spectrum and spectrogram. Three microtonal tracks plus drums.",
+  "author": "Diogo Carapito",
+  "kinds": ["synth"],
+  "play": "https://diogocarapito.github.io/fm1-xenosynth/webapp/try/",
+  "editor": "https://diogocarapito.github.io/fm1-xenosynth/webapp/editor/",
+  "image": "docs/card.png",
+  "color": "#FF4FD8",
+  "sounds": "CC0: Versilian Studios VSCO-2 Community Edition and VCSL, Hügelton Sample Pack (drums), via Felucca"
+}
