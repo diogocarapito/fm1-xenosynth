@@ -36,7 +36,7 @@ tools/xen/test.sh        # quick host tests: XEN, every engine's renders (tests/
 tools/xen/emu.sh         # virtual FM-1 on http://localhost:8790/ (rebuilds when sources changed; needs emcc)
 tools/xen/emu.sh --build # rebuild only
 .venv/bin/python tools/xen/gen.py # build/gen (tables, fonts) without JieLi's toolchain
-tools/xen/firmware.sh    # firmware package build/felucca-X.Y.Z-xen.fwsc (Docker Desktop on macOS)
+tools/xen/firmware.sh    # firmware package build/xenosynth-X.Y.Z.fwsc, identity FM-1_47XYZ (Docker Desktop on macOS)
 .venv/bin/python tools/gen_xen_tables.py       # after changing XEN's ratio mapping or tables
 .venv/bin/python tools/gen_xen_diss_tables.py  # after changing the dissonance tables
 sh tests/run_tests.sh    # Felucca's full suite: only after a firmware build (./build.sh)
